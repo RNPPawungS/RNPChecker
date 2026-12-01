@@ -20,6 +20,13 @@ module.exports = function registerChecker(app, { db, auth }) {
   const dayOf = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
   const onDay = (day) => (day ? ' AND operation_date=?' : '');
   const args = (v, day) => (day ? [v, day] : [v]);
+  // sub-boxes: a box is 5 digits, a sub-box adds "-n" (51000-1); a scanner may drop the dash (510001), so a box lookup
+  // tries both spellings after the forms of the scan
+  const subBox = (v) => {
+    let m = /^(\d{5})-(\d{1,3})$/.exec(v); if (m) return m[1] + m[2];
+    m = /^(\d{5})(\d{1,3})$/.exec(v); return m ? `${m[1]}-${m[2]}` : null;
+  };
+  const boxForms = (fs) => [...new Set(fs.flatMap((f) => [f, subBox(f)]).filter(Boolean))];
   // each lookup takes the forms of one scan (as scanned, then without Codabar letters) and uses the first that exists
   const byWaybill = async (fs, day) => {
     for (const wb of fs) {
@@ -29,14 +36,14 @@ module.exports = function registerChecker(app, { db, auth }) {
     return null;
   };
   const byBox = async (fs, day) => {
-    for (const box of fs) {
+    for (const box of boxForms(fs)) {
       const [rows] = await db.query(`SELECT box_no, waybill_no, operation_date FROM packings WHERE box_no=?${onDay(day)} ORDER BY waybill_no LIMIT 2000`, args(box, day));
       if (rows.length) return rows;
     }
     return [];
   };
   const boxCount = async (fs, day) => {
-    for (const box of fs) {
+    for (const box of boxForms(fs)) {
       const [[{ n }]] = await db.query(`SELECT COUNT(*) n FROM packings WHERE box_no=?${onDay(day)}`, args(box, day));
       if (n) return { n, box };
     }
@@ -47,7 +54,7 @@ module.exports = function registerChecker(app, { db, auth }) {
     if (!day) return '';
     const [[w]] = wbs ? await db.query('SELECT operation_date FROM packings WHERE waybill_no IN (?) LIMIT 1', [wbs]) : [[null]];
     if (w) return ` (Waybill นี้อยู่ในวันที่ ${dmy(w.operation_date)})`;
-    const [[b]] = boxes ? await db.query('SELECT operation_date FROM packings WHERE box_no IN (?) ORDER BY operation_date DESC LIMIT 1', [boxes]) : [[null]];
+    const [[b]] = boxes ? await db.query('SELECT operation_date FROM packings WHERE box_no IN (?) ORDER BY operation_date DESC LIMIT 1', [boxForms(boxes)]) : [[null]];
     return b ? ` (Box นี้อยู่ในวันที่ ${dmy(b.operation_date)})` : '';
   };
 
@@ -103,7 +110,7 @@ module.exports = function registerChecker(app, { db, auth }) {
       const c = await boxCount(boxes, day);
       boxIn = c.box;
       out = { result: 'not_found', message: `ไม่พบ Waybill No. ${waybill}${on || ' ในระบบ'}` + (c.n ? '' : ` และไม่พบ Box No. ${boxIn}`) + await otherDate(wbs, null, day) };
-    } else if (boxes.some((b) => b.toLowerCase() === wb.box_no.toLowerCase())) {
+    } else if (boxForms(boxes).some((b) => b.toLowerCase() === wb.box_no.toLowerCase())) {
       boxIn = wb.box_no;
       out = { result: 'match', message: `Waybill ${wb.waybill_no} อยู่ในกล่อง ${wb.box_no} ถูกต้อง` };
     } else {
@@ -169,7 +176,7 @@ module.exports = function registerChecker(app, { db, auth }) {
       out.message = `ไม่พบ Waybill No. ${set.waybill}${on || ' ในระบบ'}`;
     } else {
       out.expected_box = rec.box_no; out.operation_date = dmy(rec.operation_date);
-      if (rec.box_no.toLowerCase() !== set.box.toLowerCase()) mism.push({ field: 'box', scanned: set.box, expected: rec.box_no });
+      if (norm(rec.box_no) !== norm(set.box)) mism.push({ field: 'box', scanned: set.box, expected: rec.box_no });
       if (points === 3 && !labelFits(set.label, rec.box_no)) mism.push({ field: 'label', scanned: set.label, expected: rec.box_no });
       out.result = mism.length ? 'mismatch' : 'match';
       out.message = mism.length
