@@ -121,11 +121,11 @@ module.exports = function registerChecker(app, { db, auth }) {
   // points 2 = Box No. + Waybill No., points 3 = Box No. + Waybill No. + Label No.
   // Each scan is sent with the numbers already entered for this set ({ box, waybill, label }); the server works out
   // which field the scan is (a Waybill No. in the data, a Box No. in the data, or a Label No.), and once every field of
-  // the set is entered checks the set: the Waybill must be in the Box, and the Label No. must carry the Waybill No.
-  // Label No. is not in the data: it is a label on the parcel showing the Waybill No. (it may have extra letters around
-  // it, such as a TW prefix). The old 2-field /api/checker/cross stays for the Android app.
+  // the set is entered checks the set: the Waybill must be in the Box, and the Label No. must carry the same Box No.
+  // Label No. (Label TW) is not a field of its own in the data: it shows the Box No. of the parcel (it may have extra
+  // letters around it, such as a TW prefix). The old 2-field /api/checker/cross stays for the Android app.
   const norm = (v) => String(v ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  const labelFits = (label, waybill) => { const l = norm(label); const w = norm(waybill); return !!w && (l === w || l.includes(w)); };
+  const labelFits = (label, box) => { const l = norm(label); const b = norm(box); return !!b && (l === b || l.includes(b)); };
   const slot = (v) => { const s = String(v ?? '').trim().slice(0, 64); return s || null; };
 
   app.post('/api/checker/scan', auth, json, async (req, res) => {
@@ -139,16 +139,16 @@ module.exports = function registerChecker(app, { db, auth }) {
     const wb = await byWaybill(qs, day);
     const bx = wb ? { n: 0 } : await boxCount(qs, day);
     let field = null; let value = null; let info = {};
-    if (points === 3 && !set.label && set.waybill && (wb || !bx.n)) {
-      // after the Waybill: a Waybill No. or an unknown number is the Label No.
-      field = 'label'; value = wb ? wb.waybill_no : q;
+    if (points === 3 && !set.label && set.box && !wb && bx.n) {
+      // the Box No. a second time: the Label TW (same number as the Box No.)
+      field = 'label'; value = bx.box;
     } else if (wb) {
       field = 'waybill'; value = wb.waybill_no; info = { box_no: wb.box_no, operation_date: dmy(wb.operation_date) };
       if (set.waybill && set.waybill !== value) set.label = null; // a new parcel: its label is still to come
     } else if (bx.n) {
       field = 'box'; value = bx.box; info = { count: bx.n };
     } else if (points === 3 && !set.label) {
-      field = 'label'; value = q; // a label scanned before its Waybill
+      field = 'label'; value = q; // not in the data: a Label TW with extra letters (e.g. TW + Box No.)
     }
 
     if (!field) {
@@ -170,10 +170,10 @@ module.exports = function registerChecker(app, { db, auth }) {
     } else {
       out.expected_box = rec.box_no; out.operation_date = dmy(rec.operation_date);
       if (rec.box_no.toLowerCase() !== set.box.toLowerCase()) mism.push({ field: 'box', scanned: set.box, expected: rec.box_no });
-      if (points === 3 && !labelFits(set.label, rec.waybill_no)) mism.push({ field: 'label', scanned: set.label, expected: rec.waybill_no });
+      if (points === 3 && !labelFits(set.label, rec.box_no)) mism.push({ field: 'label', scanned: set.label, expected: rec.box_no });
       out.result = mism.length ? 'mismatch' : 'match';
       out.message = mism.length
-        ? 'ไม่ตรง: ' + mism.map((m) => (m.field === 'box' ? `Waybill ${rec.waybill_no} อยู่ในกล่อง ${rec.box_no} ไม่ใช่ ${set.box}` : `Label No. ${set.label} ไม่ตรงกับ Waybill ${rec.waybill_no}`)).join(' · ')
+        ? 'ไม่ตรง: ' + mism.map((m) => (m.field === 'box' ? `Waybill ${rec.waybill_no} อยู่ในกล่อง ${rec.box_no} ไม่ใช่ ${set.box}` : `Label No. ${set.label} ไม่ตรงกับ Box ${rec.box_no}`)).join(' · ')
         : `Waybill ${rec.waybill_no} อยู่ในกล่อง ${rec.box_no} ถูกต้อง` + (points === 3 ? ' (Label No. ตรง)' : '');
     }
     out.mismatches = mism;

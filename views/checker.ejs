@@ -23,10 +23,10 @@
   <div class="row">
     <b><%= t('รูปแบบการเช็ค:') %></b>
     <label class="radio"><input type="radio" name="points" value="2" checked> <%= t('เช็ค 2 จุด') %> <span class="muted sm">(Box No. + Waybill No.)</span></label>
-    <label class="radio"><input type="radio" name="points" value="3"> <%= t('เช็ค 3 จุด') %> <span class="muted sm">(Box No. + Waybill No. + Label No.)</span></label>
+    <label class="radio"><input type="radio" name="points" value="3"> <%= t('เช็ค 3 จุด') %> <span class="muted sm">(Box No. + Waybill No. + Label TW)</span></label>
   </div>
   <form id="crossForm" class="cross one" autocomplete="off">
-    <label><span><%= t('ยิง barcode หรือพิมพ์เลข แล้วกด Enter') %></span><input id="scan" class="scan" placeholder="Box No. / Waybill No. / Label No." autofocus></label>
+    <label><span><%= t('ยิง barcode หรือพิมพ์เลข แล้วกด Enter') %></span><input id="scan" class="scan" placeholder="Box No. / Waybill No. / Label TW" autofocus></label>
     <button class="btn"><%= t('ตรวจ') %></button>
     <button type="button" class="btn ghost" id="cReset"><%= t('ล้าง') %></button>
   </form>
@@ -57,7 +57,7 @@
     inBox: <%- t.js('ในกล่องนี้') %>, items: <%- t.js('{n} รายการ') %>, item1: <%- t.js('1 รายการ') %>, wbCount: <%- t.js('จำนวน Waybill') %>, wbInBox: <%- t.js('Waybill No. ในกล่อง {box}') %>,
     rightBox: <%- t.js('กล่องที่ถูกต้อง') %>, ok: <%- t.js('ตรง ถูกต้อง') %>, bad: <%- t.js('ไม่ตรง!') %>, nf: <%- t.js('ไม่พบในระบบ') %>,
     found: <%- t.js('พบ') %>, match: <%- t.js('ตรง') %>, mismatch: <%- t.js('ไม่ตรง') %>, notFound: <%- t.js('ไม่พบ') %>,
-    entered: <%- t.js('กรอกแล้ว') %>, notEntered: <%- t.js('ยังไม่ได้กรอก') %>, next: <%- t.js('รอยิง: {what}') %>, labelShould: <%- t.js('Label No. ที่ถูกต้อง') %>, newSet: <%- t.js('ยิงเลขถัดไปเพื่อเริ่มชุดใหม่') %>,
+    entered: <%- t.js('กรอกแล้ว') %>, notEntered: <%- t.js('ยังไม่ได้กรอก') %>, next: <%- t.js('รอยิง: {what}') %>, labelShould: <%- t.js('Label TW ที่ถูกต้อง') %>, newSet: <%- t.js('ยิงเลขถัดไปเพื่อเริ่มชุดใหม่') %>,
     p2: <%- t.js('เช็ค 2 จุด') %>, p3: <%- t.js('เช็ค 3 จุด') %>,
     offline: <%- t.js('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้') %>, retry: <%- t.js('ลองยิงใหม่อีกครั้ง') %>, noLogs: <%- t.js('ยังไม่มีการตรวจวันนี้') %>, scanWhat: <%- t.js('ยิง {what}') %>,
   };
@@ -206,7 +206,7 @@
     document.querySelector('input[name=points][value="' + saved + '"]').checked = true;
     function points() { return document.querySelector('input[name=points]:checked').value === '3' ? 3 : 2; }
     function fields() { return points() === 3 ? ['box', 'waybill', 'label'] : ['box', 'waybill']; }
-    var NAME = { box: 'Box No.', waybill: 'Waybill No.', label: 'Label No.' };
+    var NAME = { box: 'Box No.', waybill: 'Waybill No.', label: 'Label TW' };
     function newSet() { set = { box: null, waybill: null, label: null }; done = false; last = null; }
     function drawSlots() {
       var bad = {};
@@ -214,7 +214,7 @@
       $('slots').className = 'slots n' + fields().length;
       $('slots').innerHTML = fields().map(function (f, i) {
         var v = set[f], s = set[f + '_info'] || '', cls = v ? 'ok' : 'empty', state = v ? L.entered : L.notEntered;
-        if (bad[f]) { cls = 'bad'; state = L.mismatch; s = (f === 'box' ? L.rightBox : 'Waybill No.') + ': ' + bad[f].expected; }
+        if (bad[f]) { cls = 'bad'; state = L.mismatch; s = (f === 'box' ? L.rightBox : 'Box No.') + ': ' + bad[f].expected; }
         if (done && last && last.result === 'not_found' && f === 'waybill') { cls = 'bad'; state = L.notFound; }
         return '<div class="slot ' + cls + '"><div class="sh"><span class="sn">' + (i + 1) + '</span>' + NAME[f] + '<em>' + esc(state) + '</em></div>' +
           '<b class="mono">' + (v ? esc(v) : '—') + '</b>' + (s ? '<small>' + esc(s) + '</small>' : '') + '</div>';
@@ -251,7 +251,7 @@
         if (!d.complete) { drawSlots(); return; }
         done = true; last = d;
         var pairs = [['Box No.', d.set.box, 'hl big'], ['Waybill No.', d.set.waybill, 'hl big']];
-        if (d.points === 3) pairs.push(['Label No.', d.set.label, 'hl big']);
+        if (d.points === 3) pairs.push(['Label TW', d.set.label, 'hl big']);
         (d.mismatches || []).forEach(function (m) { pairs.push([m.field === 'box' ? L.rightBox : L.labelShould, m.expected, 'big']); });
         if (d.operation_date) pairs.push(['Operation Date', d.operation_date]);
         var title = d.result === 'match' ? L.ok : d.result === 'mismatch' ? L.bad : L.nf;
