@@ -26,7 +26,7 @@
   </nav>
   <% langSwitch() %>
   <form method="post" action="/logout" class="me">
-    <span class="avatar"><% if (user.picture) { %><img src="<%= user.picture %>" alt="" referrerpolicy="no-referrer"><% } else { %><%= (user.name || user.email || '?').trim().charAt(0) %><% } %></span>
+    <span class="avatar" title="<%= [user.name, user.email].filter(Boolean).join('\n') %>"><% if (user.picture) { %><img src="<%= user.picture %>" alt="" referrerpolicy="no-referrer"><% } else { %><%= (user.name || user.email || '?').trim().charAt(0) %><% } %></span>
     <span class="who"><b><%= user.name || user.email %></b><span><%= user.email %></span></span>
     <button class="icon-btn" title="<%= t('ออกจากระบบ') %>" aria-label="<%= t('ออกจากระบบ') %>"><%- icon('logout') %></button>
   </form>
