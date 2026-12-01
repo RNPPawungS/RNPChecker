@@ -293,11 +293,12 @@ input.scan:focus{background:#fffafa}
 .qr svg{width:min(240px,64vw);height:auto;display:block}
 details summary{cursor:pointer}
 
-/* ---------- Google Sheet API live status: a tab hanging from the header, top center ---------- */
-.sheetlive{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:-1px;display:inline-flex;align-items:center;gap:7px;
-  padding:3px 14px 4px;font-size:12.5px;line-height:1.45;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;
-  background:#fff;border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;box-shadow:0 8px 16px -10px rgba(15,23,42,.3);
-  color:var(--muted);text-decoration:none!important;transition:color .2s,background .2s,border-color .2s}
+/* ---------- live API status (Google Sheet / Android): a tab hanging from the header, top center ---------- */
+.livebar{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:-1px;display:flex;max-width:calc(100vw - 24px);
+  background:#fff;border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;box-shadow:0 8px 16px -10px rgba(15,23,42,.3);overflow:hidden}
+.sheetlive{display:inline-flex;align-items:center;gap:7px;padding:3px 14px 4px;font-size:12.5px;line-height:1.45;white-space:nowrap;min-width:0;
+  color:var(--muted);text-decoration:none!important;transition:color .2s,background .2s}
+.sheetlive + .sheetlive{border-left:1px solid var(--line)}
 .sheetlive b{font-weight:600;color:var(--ink)}
 .sheetlive .st{font-weight:600;color:var(--c,var(--muted))}
 .sheetlive .age:not(:empty)::before{content:"·";margin-right:6px;color:var(--line)}
@@ -305,11 +306,12 @@ details summary{cursor:pointer}
 .sheetlive.s-ok{--c:var(--ok)}.sheetlive.s-ok .dot{animation:sl-pulse 2s ease-out infinite}
 .sheetlive.s-busy{--c:var(--info)}.sheetlive.s-busy .dot{animation:sl-blink .8s ease-in-out infinite alternate}
 .sheetlive.s-stale,.sheetlive.s-wait{--c:var(--warn)}
-.sheetlive.s-error,.sheetlive.s-net{--c:var(--err);background:var(--err-50);border-color:#fecaca}
+.sheetlive.s-error,.sheetlive.s-net{--c:var(--err);background:var(--err-50)}
 .sheetlive:hover{background:var(--line2)}.sheetlive.s-error:hover,.sheetlive.s-net:hover{background:#fee2e2}
 @keyframes sl-pulse{0%{box-shadow:0 0 0 0 rgba(21,128,61,.45)}70%,100%{box-shadow:0 0 0 6px rgba(21,128,61,0)}}
 @keyframes sl-blink{from{opacity:1}to{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.sheetlive .dot{animation:none!important}}
+@media (max-width:379px){.sheetlive .age{display:none}} /* very narrow phones: label + state only (details in the tooltip) */
 .top.live ~ main.wrap{padding-top:40px}
 
 /* ---------- flatpickr ---------- */
@@ -326,6 +328,8 @@ details summary{cursor:pointer}
 @media (max-width:700px){
   .wrap{padding:0 14px}main.wrap{padding-top:16px}.top.live ~ main.wrap{padding-top:36px}
   .sheetlive{font-size:12px;padding:2px 12px 3px}
+  .livebar{flex-direction:column}.sheetlive + .sheetlive{border-left:0;border-top:1px solid var(--line)}
+  .top.live ~ main.wrap{padding-top:58px}
   h1{font-size:22px}.hello{padding:20px}.hello h1{font-size:22px}
   .card{padding:16px}
   .rpanel{flex-direction:column;align-items:flex-start;padding:20px}.rpanel .ricon svg{width:76px;height:76px}.rpanel .rtitle{font-size:44px}
