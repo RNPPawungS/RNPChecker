@@ -39,6 +39,8 @@ app.use(session({
 }));
 app.use(passport.initialize());
 app.use(passport.session());
+const appStatus = require('./appstatus')(db); // "Android API Status" in the header
+app.use(appStatus.track);
 app.use(appAuth.bearer(db)); // Android Checker app (Authorization: Bearer)
 
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -91,7 +93,8 @@ app.use((req, res, next) => {
   res.locals.user = req.user;
   res.locals.path = req.path;
   res.locals.dmy = dmy;
-  res.locals.sheetLive = () => sheet.live(); // Google Sheet API status in the header (_head.ejs); `sheet` is set up below
+  // live API status in the header (_head.ejs), refreshed from /api/live/status; `sheet` is set up below
+  res.locals.liveStatus = () => liveStatus(req);
   res.locals.flash = req.session?.flash;
   if (req.session) delete req.session.flash;
   next();
@@ -226,6 +229,11 @@ app.get('/upload/template', auth, async (req, res) => {
 // Google Sheet connector (sheet.js): imports new rows of the DATA tab every minute, one import at a time with web uploads (lock.js)
 const sheet = require('./sheet')({ db, log });
 sheet.routes(app, { auth, admin, flash });
+function liveStatus(req) {
+  const tr = (x) => ({ ...x, error: x.error ? req.t(x.error) : null });
+  return { sheet: tr(sheet.live()), android: tr(appStatus.live({ admin: req.user?.role === 'admin' })) };
+}
+app.get('/api/live/status', auth, (req, res) => res.set('Cache-Control', 'no-store').json(liveStatus(req)));
 require('./imports')(app, { db, auth, upload, log, flash, sheet });
 checker(app, { db, auth });
 appAuth.routes(app, { db, auth, log });
