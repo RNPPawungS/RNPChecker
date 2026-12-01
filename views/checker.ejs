@@ -21,17 +21,16 @@
 <% } else { %>
 <div class="card">
   <div class="row">
-    <b><%= t('ลำดับการกรอก:') %></b>
-    <label class="radio"><input type="radio" name="order" value="wb" checked> Waybill No. → Box No.</label>
-    <label class="radio"><input type="radio" name="order" value="bw"> Box No. → Waybill No.</label>
+    <b><%= t('รูปแบบการเช็ค:') %></b>
+    <label class="radio"><input type="radio" name="points" value="2" checked> <%= t('เช็ค 2 จุด') %> <span class="muted sm">(Box No. + Waybill No.)</span></label>
+    <label class="radio"><input type="radio" name="points" value="3"> <%= t('เช็ค 3 จุด') %> <span class="muted sm">(Box No. + Waybill No. + Label No.)</span></label>
   </div>
-  <form id="crossForm" class="cross" autocomplete="off">
-    <label><span id="l1">1. Waybill No.</span><input id="c1" class="scan" autofocus></label>
-    <span class="arrow">→</span>
-    <label><span id="l2">2. Box No.</span><input id="c2" class="scan"></label>
+  <form id="crossForm" class="cross one" autocomplete="off">
+    <label><span><%= t('ยิง barcode หรือพิมพ์เลข แล้วกด Enter') %></span><input id="scan" class="scan" placeholder="Box No. / Waybill No. / Label No." autofocus></label>
     <button class="btn"><%= t('ตรวจ') %></button>
     <button type="button" class="btn ghost" id="cReset"><%= t('ล้าง') %></button>
   </form>
+  <div id="slots" class="slots"></div>
 </div>
 <div id="crossOut" class="rout"></div>
 <div class="stats3">
@@ -58,6 +57,8 @@
     inBox: <%- t.js('ในกล่องนี้') %>, items: <%- t.js('{n} รายการ') %>, item1: <%- t.js('1 รายการ') %>, wbCount: <%- t.js('จำนวน Waybill') %>, wbInBox: <%- t.js('Waybill No. ในกล่อง {box}') %>,
     rightBox: <%- t.js('กล่องที่ถูกต้อง') %>, ok: <%- t.js('ตรง ถูกต้อง') %>, bad: <%- t.js('ไม่ตรง!') %>, nf: <%- t.js('ไม่พบในระบบ') %>,
     found: <%- t.js('พบ') %>, match: <%- t.js('ตรง') %>, mismatch: <%- t.js('ไม่ตรง') %>, notFound: <%- t.js('ไม่พบ') %>,
+    entered: <%- t.js('กรอกแล้ว') %>, notEntered: <%- t.js('ยังไม่ได้กรอก') %>, next: <%- t.js('รอยิง: {what}') %>, labelShould: <%- t.js('Label No. ที่ถูกต้อง') %>, newSet: <%- t.js('ยิงเลขถัดไปเพื่อเริ่มชุดใหม่') %>,
+    p2: <%- t.js('เช็ค 2 จุด') %>, p3: <%- t.js('เช็ค 3 จุด') %>,
     offline: <%- t.js('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้') %>, retry: <%- t.js('ลองยิงใหม่อีกครั้ง') %>, noLogs: <%- t.js('ยังไม่มีการตรวจวันนี้') %>, scanWhat: <%- t.js('ยิง {what}') %>,
   };
   var $ = function (id) { return document.getElementById(id); };
@@ -104,7 +105,7 @@
   function hhmmss(d) { return d.toLocaleTimeString('en-GB', { hour12: false }); }
   function panel(out, o) {
     clearTimeout(staleTimer); clearInterval(agoTimer);
-    if (o.cls === 'wait') { scanNo++; store.set('scanNo', String(scanNo)); }
+    if (o.cls === 'wait' || o.count) { scanNo++; store.set('scanNo', String(scanNo)); }
     var at = new Date();
     var h = '<div class="rpanel ' + o.cls + ' fresh">' +
       '<div class="ricon">' + ICON[o.cls] + '</div><div class="rbody">' +
@@ -159,9 +160,11 @@
     fetch('/api/checker/logs' + ($('allUsers').checked ? '?all=1' : ''), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
       $('logs').innerHTML = d.rows.map(function (r) {
         var res = RES[r.result] || [r.result, ''];
-        var type = r.mode === 'ref' ? 'Ref Check' : 'Cross (' + (r.check_order === 'bw' ? 'Box→Waybill' : 'Waybill→Box') + ')';
-        return '<tr><td class="nowrap">' + esc(r.created_at.split(' ')[1] || r.created_at) + '</td><td class="sm">' + esc(r.email) + '</td><td class="sm">' + type +
-          '</td><td class="mono">' + esc(r.input1) + (r.input2 ? ' → ' + esc(r.input2) : '') + '</td><td><span class="tag ' + res[1] + '">' + esc(res[0]) + '</span></td><td class="sm">' + esc(r.detail) + '</td></tr>';
+        var pts = r.check_order === 'p2' || r.check_order === 'p3';
+        var type = r.mode === 'ref' ? 'Ref Check' : 'Cross (' + (pts ? (r.check_order === 'p3' ? L.p3 : L.p2) : r.check_order === 'bw' ? 'Box→Waybill' : 'Waybill→Box') + ')';
+        var nums = pts && r.input2 ? esc(r.input2) + ' / ' + esc(r.input1) + (r.input3 ? ' / ' + esc(r.input3) : '') : esc(r.input1) + (r.input2 ? ' → ' + esc(r.input2) : '');
+        return '<tr><td class="nowrap">' + esc(r.created_at.split(' ')[1] || r.created_at) + '</td><td class="sm">' + esc(r.email) + '</td><td class="sm">' + esc(type) +
+          '</td><td class="mono">' + nums + '</td><td><span class="tag ' + res[1] + '">' + esc(res[0]) + '</span></td><td class="sm">' + esc(r.detail) + '</td></tr>';
       }).join('') || '<tr><td colspan="6" class="muted center">' + esc(L.noLogs) + '</td></tr>';
       if ($('nOk')) { $('nOk').textContent = d.summary.match; $('nBad').textContent = d.summary.mismatch; $('nNf').textContent = d.summary.not_found; }
     });
@@ -195,57 +198,71 @@
       }).catch(function () { panel(out, { cls: 'bad', title: L.offline, msg: L.retry }); beep(false); });
     });
   } else {
-    var c1 = $('c1'), c2 = $('c2'), seq = 0;
-    var saved = store.get('order', 'wb');
-    document.querySelector('input[name=order][value=' + (saved === 'bw' ? 'bw' : 'wb') + ']').checked = true;
-    function order() { return document.querySelector('input[name=order]:checked').value; }
-    function labels() {
-      var wb = order() === 'wb';
-      $('l1').textContent = '1. ' + (wb ? 'Waybill No.' : 'Box No.'); $('l2').textContent = '2. ' + (wb ? 'Box No.' : 'Waybill No.');
-      c1.placeholder = L.scanWhat.replace('{what}', wb ? 'Waybill No.' : 'Box No.'); c2.placeholder = L.scanWhat.replace('{what}', wb ? 'Box No.' : 'Waybill No.');
+    // One scan field for every number. The server says which field a scan is (Box No. / Waybill No. / Label No.);
+    // the status panel shows each field of the set: red = not entered yet, green = entered and found.
+    // When every field of the set is entered the server checks it, then the next scan starts a new set.
+    var scan = $('scan'), queue = Promise.resolve(), set = {}, done = false, last = null;
+    var saved = store.get('points', '2') === '3' ? '3' : '2';
+    document.querySelector('input[name=points][value="' + saved + '"]').checked = true;
+    function points() { return document.querySelector('input[name=points]:checked').value === '3' ? 3 : 2; }
+    function fields() { return points() === 3 ? ['box', 'waybill', 'label'] : ['box', 'waybill']; }
+    var NAME = { box: 'Box No.', waybill: 'Waybill No.', label: 'Label No.' };
+    function newSet() { set = { box: null, waybill: null, label: null }; done = false; last = null; }
+    function drawSlots() {
+      var bad = {};
+      ((last && last.mismatches) || []).forEach(function (m) { bad[m.field] = m; });
+      $('slots').className = 'slots n' + fields().length;
+      $('slots').innerHTML = fields().map(function (f, i) {
+        var v = set[f], s = set[f + '_info'] || '', cls = v ? 'ok' : 'empty', state = v ? L.entered : L.notEntered;
+        if (bad[f]) { cls = 'bad'; state = L.mismatch; s = (f === 'box' ? L.rightBox : 'Waybill No.') + ': ' + bad[f].expected; }
+        if (done && last && last.result === 'not_found' && f === 'waybill') { cls = 'bad'; state = L.notFound; }
+        return '<div class="slot ' + cls + '"><div class="sh"><span class="sn">' + (i + 1) + '</span>' + NAME[f] + '<em>' + esc(state) + '</em></div>' +
+          '<b class="mono">' + (v ? esc(v) : '—') + '</b>' + (s ? '<small>' + esc(s) + '</small>' : '') + '</div>';
+      }).join('') + '<div class="slotHint muted sm">' + esc(done ? L.newSet : L.next.replace('{what}', fields().filter(function (f) { return !set[f]; }).map(function (f) { return NAME[f]; }).join(' / '))) + '</div>';
     }
-    document.querySelectorAll('input[name=order]').forEach(function (r) {
-      r.addEventListener('change', function () { store.set('order', order()); labels(); c1.value = ''; c2.value = ''; c1.focus(); });
+    newSet(); drawSlots();
+    document.querySelectorAll('input[name=points]').forEach(function (r) {
+      r.addEventListener('change', function () { store.set('points', String(points())); newSet(); drawSlots(); scan.focus(); });
     });
-    labels();
-    // Enter in field 1 -> jump to field 2; Enter in field 2 -> check, then back to field 1 for the next pair
-    c1.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
+    function reset() { newSet(); drawSlots(); scan.value = ''; scan.focus(); $('crossOut').innerHTML = ''; $('crossOut').removeAttribute('data-last'); }
+    $('cReset').addEventListener('click', reset);
+    $('crossForm').addEventListener('submit', function (e) {
       e.preventDefault();
-      if (strip(c1.value)) { c2.focus(); c2.select(); } else c1.value = '';
+      var v = scan.value; scan.value = ''; scan.focus();
+      if (!strip(v)) return;
+      // a fast scanner can send the next number before the answer: handle the scans one after another
+      queue = queue.then(function () { return send(v); });
     });
-    c2.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      if (!strip(c2.value)) { c2.value = ''; return; }
-      if (!strip(c1.value)) { c1.value = ''; c1.focus(); return; }
-      check();
-    });
-    $('cReset').addEventListener('click', function () { c1.value = ''; c2.value = ''; c1.focus(); $('crossOut').innerHTML = ''; $('crossOut').removeAttribute('data-last'); });
-    $('crossForm').addEventListener('submit', function (e) { e.preventDefault(); if (!c1.value.trim()) return c1.focus(); if (!c2.value.trim()) return c2.focus(); check(); });
-    function check() {
-      var first = c1.value, second = c2.value, my = ++seq;
-      // clear right away so the next scan can start while the result is loading
-      c2.value = '';
-      c1.value = ''; c1.focus();
-      var out = $('crossOut'), wbFirst = order() === 'wb';
-      var lbl1 = wbFirst ? 'Waybill No.' : 'Box No.', lbl2 = wbFirst ? 'Box No.' : 'Waybill No.';
-      startWait(out, [[lbl1, strip(first), 'hl'], [lbl2, strip(second), 'hl']]);
-      post('/api/checker/cross', { order: order(), first: first, second: second, date: opDate() }).then(function (d) {
-        if (my !== seq) return;
+    function send(v) {
+      if (done) newSet();
+      var out = $('crossOut'), q = strip(v);
+      drawSlots();
+      return post('/api/checker/scan', { points: points(), q: v, box: set.box, waybill: set.waybill, label: set.label, date: opDate() }).then(function (d) {
         if (d.error) { panel(out, { cls: 'bad', title: d.error }); beep(false); return; }
-        var pairs = wbFirst ? [[L.wbScanned, d.waybill_no, 'hl big'], [L.boxScanned, d.box_no, 'hl big']] : [[L.boxScanned, d.box_no, 'hl big'], [L.wbScanned, d.waybill_no, 'hl big']];
-        if (d.result === 'mismatch') pairs.push([L.rightBox, d.expected_box, 'big']);
+        if (!d.field) { // a number that is neither a Box No. nor a Waybill No.
+          panel(out, { cls: 'nf', title: L.nf, pairs: [[L.scanned, d.value, 'hl big']], msg: d.message, count: true, summary: d.value + ' → ' + L.nf });
+          beep(false); loadLogs(); return;
+        }
+        set.box = d.set.box; set.waybill = d.set.waybill; set.label = d.set.label;
+        if (!set.label) set.label_info = '';
+        if (d.field === 'waybill') set.waybill_info = 'Box No. ' + d.info.box_no + (d.info.operation_date ? ' · ' + d.info.operation_date : '');
+        if (d.field === 'box') set.box_info = d.info.count == 1 ? L.item1 : L.items.replace('{n}', d.info.count);
+        if (d.field === 'label') set.label_info = '';
+        if (!d.complete) { drawSlots(); return; }
+        done = true; last = d;
+        var pairs = [['Box No.', d.set.box, 'hl big'], ['Waybill No.', d.set.waybill, 'hl big']];
+        if (d.points === 3) pairs.push(['Label No.', d.set.label, 'hl big']);
+        (d.mismatches || []).forEach(function (m) { pairs.push([m.field === 'box' ? L.rightBox : L.labelShould, m.expected, 'big']); });
         if (d.operation_date) pairs.push(['Operation Date', d.operation_date]);
         var title = d.result === 'match' ? L.ok : d.result === 'mismatch' ? L.bad : L.nf;
-        panel(out, { cls: d.result === 'match' ? 'ok' : d.result === 'mismatch' ? 'bad' : 'nf', title: title, pairs: pairs,
-          msg: d.message, summary: d.waybill_no + ' / ' + d.box_no + ' → ' + title });
-        beep(d.result === 'match'); loadLogs();
-      }).catch(function () { if (my === seq) { panel(out, { cls: 'bad', title: L.offline, msg: L.retry }); beep(false); } });
+        panel(out, { cls: d.result === 'match' ? 'ok' : d.result === 'mismatch' ? 'bad' : 'nf', title: title, pairs: pairs, msg: d.message, count: true,
+          summary: d.set.box + ' / ' + d.set.waybill + (d.points === 3 ? ' / ' + d.set.label : '') + ' → ' + title });
+        drawSlots(); beep(d.result === 'match'); loadLogs();
+      }).catch(function () { panel(out, { cls: 'bad', title: L.offline, msg: L.retry }); beep(false); });
     }
-    // keep the cursor in a scan field if the page is clicked elsewhere
+    // keep the cursor in the scan field if the page is clicked elsewhere
     document.addEventListener('click', function (e) {
-      if (!e.target.closest('input,select,button,a,label')) ((c1.value && !c2.value) ? c2 : c1).focus();
+      if (!e.target.closest('input,select,button,a,label')) scan.focus();
     });
   }
   loadLogs();

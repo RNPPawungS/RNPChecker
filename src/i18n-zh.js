@@ -248,6 +248,16 @@ const ZH = {
   'ยิง {what}': '掃描 {what}',
   'กรุณากรอกเลข': '請輸入號碼',
   'กรุณากรอกให้ครบทั้ง 2 ช่อง': '請填寫兩個欄位',
+  // Cross Ref Check with one scan field (2 / 3 points)
+  'รูปแบบการเช็ค:': '檢查方式：',
+  'เช็ค 2 จุด': '2 點檢查',
+  'เช็ค 3 จุด': '3 點檢查',
+  'ยิง barcode หรือพิมพ์เลข แล้วกด Enter': '掃描條碼或輸入號碼，然後按 Enter',
+  'กรอกแล้ว': '已輸入',
+  'ยังไม่ได้กรอก': '尚未輸入',
+  'รอยิง: {what}': '等待掃描：{what}',
+  'Label No. ที่ถูกต้อง': '正確的 Label No.',
+  'ยิงเลขถัดไปเพื่อเริ่มชุดใหม่': '掃描下一個號碼以開始新的一組',
   // Google Sheet connector (sheet.js) / import waiting screen
   'Import ผ่าน Google Sheet (Connector)': '經由 Google Sheet 匯入（Connector）',
   'สั่งโดย {email}': '由 {email} 執行',
@@ -275,6 +285,10 @@ const ZH = {
 // Stored / composed Thai messages, piece by piece (same order as FRAG in i18n.js)
 const FRAG_ZH = [
   // checker (also kept in check_logs.detail)
+  [/^ไม่พบเลข (.+?)( ในวันที่ [\d/]+| ในระบบ) \(ไม่ใช่ Box No\. หรือ Waybill No\.\)/, (_m, q, where) => `找不到號碼 ${q}${where === ' ในระบบ' ? '' : where}（不是 Box No. 也不是 Waybill No.）`],
+  [/^Waybill (.+) อยู่ในกล่อง (.+) ถูกต้อง \(Label No\. ตรง\)$/, '正確：Waybill $1 在箱 $2 內（Label No. 相符）'],
+  [/^ไม่ตรง: Label No\. (.+) ไม่ตรงกับ Waybill (.+)$/, '不符：Label No. $1 與 Waybill $2 不符'],
+  [/^ไม่ตรง: Waybill (.+) อยู่ในกล่อง (.+) ไม่ใช่ (.+) · Label No\. (.+) ไม่ตรงกับ Waybill (.+)$/, '不符：Waybill $1 在箱 $2 內，不是 $3 · Label No. $4 與 Waybill $5 不符'],
   [/ \(Waybill นี้อยู่ในวันที่ ([\d/]+)\)/g, '（此 Waybill 的日期為 $1）'],
   [/ \(Box นี้อยู่ในวันที่ ([\d/]+)\)/g, '（此 Box 的日期為 $1）'],
   [/ไม่พบทั้ง Waybill No\. และ Box No\./g, '找不到 Waybill No. 也找不到 Box No.'],

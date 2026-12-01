@@ -12,9 +12,9 @@ function dmy(v) {
 module.exports = function registerChecker(app, { db, auth }) {
   const json = express.json({ limit: '10kb' });
 
-  const log = (userId, mode, order, in1, in2, result, detail) =>
-    db.query('INSERT INTO check_logs (user_id, mode, check_order, input1, input2, result, detail) VALUES (?,?,?,?,?,?,?)',
-      [userId, mode, order, in1, in2, result, detail ? String(detail).slice(0, 500) : null]).catch((e) => console.error('check log', e.message));
+  const log = (userId, mode, order, in1, in2, result, detail, in3 = null) =>
+    db.query('INSERT INTO check_logs (user_id, mode, check_order, input1, input2, input3, result, detail) VALUES (?,?,?,?,?,?,?,?)',
+      [userId, mode, order, in1, in2, in3, result, detail ? String(detail).slice(0, 500) : null]).catch((e) => console.error('check log', e.message));
 
   // day = 'YYYY-MM-DD' limits every lookup to that operation date (null = all dates)
   const dayOf = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
@@ -113,6 +113,71 @@ module.exports = function registerChecker(app, { db, auth }) {
     if (order === 'bw') out.box_count = (await boxCount([boxIn], day)).n;
     out.date = day ? dmy(day) : null;
     log(req.user.id, 'cross', order, order === 'wb' ? waybill : boxIn, order === 'wb' ? boxIn : waybill, out.result, out.message);
+    out.message = req.t(out.message);
+    res.json(out);
+  });
+
+  // ---- Cross Ref Check with one scan field (web) ----
+  // points 2 = Box No. + Waybill No., points 3 = Box No. + Waybill No. + Label No.
+  // Each scan is sent with the numbers already entered for this set ({ box, waybill, label }); the server works out
+  // which field the scan is (a Waybill No. in the data, a Box No. in the data, or a Label No.), and once every field of
+  // the set is entered checks the set: the Waybill must be in the Box, and the Label No. must carry the Waybill No.
+  // Label No. is not in the data: it is a label on the parcel showing the Waybill No. (it may have extra letters around
+  // it, such as a TW prefix). The old 2-field /api/checker/cross stays for the Android app.
+  const norm = (v) => String(v ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const labelFits = (label, waybill) => { const l = norm(label); const w = norm(waybill); return !!w && (l === w || l.includes(w)); };
+  const slot = (v) => { const s = String(v ?? '').trim().slice(0, 64); return s || null; };
+
+  app.post('/api/checker/scan', auth, json, async (req, res) => {
+    const points = Number(req.body.points) === 3 ? 3 : 2;
+    const day = dayOf(req.body.date); const on = day ? ` ในวันที่ ${dmy(day)}` : '';
+    const qs = forms(req.body.q); const q = best(qs);
+    if (!q) return res.status(400).json({ error: req.t('กรุณากรอกเลข') });
+    const set = { box: slot(req.body.box), waybill: slot(req.body.waybill), label: points === 3 ? slot(req.body.label) : null };
+
+    // what is this scan?
+    const wb = await byWaybill(qs, day);
+    const bx = wb ? { n: 0 } : await boxCount(qs, day);
+    let field = null; let value = null; let info = {};
+    if (points === 3 && !set.label && set.waybill && (wb || !bx.n)) {
+      // after the Waybill: a Waybill No. or an unknown number is the Label No.
+      field = 'label'; value = wb ? wb.waybill_no : q;
+    } else if (wb) {
+      field = 'waybill'; value = wb.waybill_no; info = { box_no: wb.box_no, operation_date: dmy(wb.operation_date) };
+      if (set.waybill && set.waybill !== value) set.label = null; // a new parcel: its label is still to come
+    } else if (bx.n) {
+      field = 'box'; value = bx.box; info = { count: bx.n };
+    } else if (points === 3 && !set.label) {
+      field = 'label'; value = q; // a label scanned before its Waybill
+    }
+
+    if (!field) {
+      const message = `ไม่พบเลข ${q}${on || ' ในระบบ'} (ไม่ใช่ Box No. หรือ Waybill No.)` + await otherDate(qs, qs, day);
+      log(req.user.id, 'cross', points === 3 ? 'p3' : 'p2', q, null, 'not_found', message);
+      return res.json({ field: null, value: q, result: 'not_found', message: req.t(message), set, points });
+    }
+    set[field] = value;
+
+    const out = { field, value, info, set, points, complete: !!(set.box && set.waybill && (points === 2 || set.label)) };
+    if (!out.complete) return res.json(out);
+
+    // every field entered: check the set
+    const rec = await byWaybill([set.waybill], day);
+    const mism = [];
+    if (!rec) {
+      out.result = 'not_found';
+      out.message = `ไม่พบ Waybill No. ${set.waybill}${on || ' ในระบบ'}`;
+    } else {
+      out.expected_box = rec.box_no; out.operation_date = dmy(rec.operation_date);
+      if (rec.box_no.toLowerCase() !== set.box.toLowerCase()) mism.push({ field: 'box', scanned: set.box, expected: rec.box_no });
+      if (points === 3 && !labelFits(set.label, rec.waybill_no)) mism.push({ field: 'label', scanned: set.label, expected: rec.waybill_no });
+      out.result = mism.length ? 'mismatch' : 'match';
+      out.message = mism.length
+        ? 'ไม่ตรง: ' + mism.map((m) => (m.field === 'box' ? `Waybill ${rec.waybill_no} อยู่ในกล่อง ${rec.box_no} ไม่ใช่ ${set.box}` : `Label No. ${set.label} ไม่ตรงกับ Waybill ${rec.waybill_no}`)).join(' · ')
+        : `Waybill ${rec.waybill_no} อยู่ในกล่อง ${rec.box_no} ถูกต้อง` + (points === 3 ? ' (Label No. ตรง)' : '');
+    }
+    out.mismatches = mism;
+    log(req.user.id, 'cross', points === 3 ? 'p3' : 'p2', set.waybill, set.box, out.result, out.message, set.label);
     out.message = req.t(out.message);
     res.json(out);
   });
