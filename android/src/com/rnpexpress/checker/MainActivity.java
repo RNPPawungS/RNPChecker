@@ -83,8 +83,9 @@ public class MainActivity extends Activity {
 
     // checker screen
     private String tab;
-    private EditText refQ, c1, c2;
-    private TextView l1, l2, counts, listTitle, soundBtn, kbBtn;
+    private EditText refQ, c1;
+    private LinearLayout slots;
+    private TextView slotHint, counts, listTitle, soundBtn, kbBtn;
     private FrameLayout resultBox;
     private ListView list;
     private final RowAdapter adapter = new RowAdapter();
@@ -93,8 +94,12 @@ public class MainActivity extends Activity {
     private String lastScan = "";
     private long lastScanAt;
     private String lastSummary = "";
-    // field 1 of Cross Ref shows the clean number; the value sent keeps Codabar letters (the server tries it first)
-    private String c1Sent = "", c1Shown = "";
+    // Cross Ref Check: one scan field, the set being filled (Box No. -> Waybill No. -> Label TW). Changed on the network
+    // thread (each scan is sent with the set the previous answer left) and drawn on the UI thread.
+    private final Object setLock = new Object();
+    private String sBox, sWb, sLabel, sBoxInfo = "", sWbInfo = "", sResult;
+    private boolean sDone;
+    private final List<String[]> sMism = new ArrayList<>(); // {field, expected}
 
     private final BroadcastReceiver scanReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -352,7 +357,7 @@ public class MainActivity extends Activity {
         ip.setMargins(dp(8), dp(8), dp(8), 0);
         input.setLayoutParams(ip);
         input.setPadding(dp(10), dp(8), dp(10), dp(10));
-        refQ = c1 = c2 = null;
+        refQ = c1 = null; slots = null;
         if (tab.equals("ref")) buildRef(input); else buildCross(input);
         page.addView(input);
 
@@ -489,18 +494,20 @@ public class MainActivity extends Activity {
         box.addView(refQ, lp);
     }
 
+    private int points() { return prefs.getInt("points", 2) == 3 ? 3 : 2; }
+
     private void buildCross(LinearLayout box) {
         final LinearLayout row = hbox();
-        final String cur = prefs.getString("order", "wb");
-        final String[][] orders = {{"wb", "Waybill → Box"}, {"bw", "Box → Waybill"}};
-        for (final String[] o : orders) {
-            Button b = chip(o[1], o[0].equals(cur));
+        final int[] modes = {2, 3};
+        for (final int m : modes) {
+            Button b = chip(m == 2 ? "เช็ค 2 จุด" : "เช็ค 3 จุด", m == points());
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    prefs.edit().putString("order", o[0]).apply();
-                    for (int i = 0; i < orders.length; i++) styleChip((Button) row.getChildAt(i), orders[i][0].equals(o[0])); // row also holds the clear button
-                    crossLabels();
-                    c1.setText(""); c2.setText("");
+                    prefs.edit().putInt("points", m).apply();
+                    for (int i = 0; i < modes.length; i++) styleChip((Button) row.getChildAt(i), modes[i] == m);
+                    resetSet();
+                    drawSlots();
+                    c1.setText("");
                     c1.requestFocus();
                 }
             });
@@ -511,7 +518,9 @@ public class MainActivity extends Activity {
         Button clear = chip("ล้าง", false);
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                c1.setText(""); c2.setText("");
+                resetSet();
+                drawSlots();
+                c1.setText("");
                 c1.requestFocus();
                 lastSummary = "";
                 stopAlert();
@@ -521,41 +530,82 @@ public class MainActivity extends Activity {
         row.addView(clear, new LinearLayout.LayoutParams(dp(64), dp(40)));
         box.addView(row);
 
-        l1 = text("", 14, INK, true);
-        l2 = text("", 14, INK, true);
-        c1 = scanField("");
-        c2 = scanField("");
-        box.addView(fieldRow(l1, c1));
-        box.addView(fieldRow(l2, c2));
-        crossLabels();
+        c1 = scanField("ยิง Box No. / Waybill No. / Label TW");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(56));
+        lp.topMargin = dp(8);
+        box.addView(c1, lp);
+        slots = hbox();
+        slots.setBaselineAligned(false);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = dp(8);
+        box.addView(slots, sp);
+        slotHint = text("", 12, MUTED, false);
+        slotHint.setPadding(dp(2), dp(4), 0, 0);
+        box.addView(slotHint);
+        drawSlots();
     }
 
-    private View fieldRow(TextView label, EditText field) {
-        LinearLayout r = hbox();
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, dp(8), 0, 0);
-        label.setLayoutParams(new LinearLayout.LayoutParams(dp(92), -2));
-        r.addView(label);
-        r.addView(field, new LinearLayout.LayoutParams(0, dp(56), 1));
-        return r;
+    private void resetSet() {
+        synchronized (setLock) {
+            sBox = sWb = sLabel = sResult = null;
+            sBoxInfo = sWbInfo = "";
+            sDone = false;
+            sMism.clear();
+        }
     }
 
-    private boolean wbFirst() { return !"bw".equals(prefs.getString("order", "wb")); }
-
-    private void crossLabels() {
-        boolean wb = wbFirst();
-        l1.setText("1. " + (wb ? "Waybill" : "Box No."));
-        l2.setText("2. " + (wb ? "Box No." : "Waybill"));
-        c1.setHint("ยิง " + (wb ? "Waybill No." : "Box No."));
-        c2.setHint("ยิง " + (wb ? "Box No." : "Waybill No."));
+    /** Status panel: red = not entered yet, green = entered and found, solid red = does not match. */
+    private void drawSlots() {
+        if (slots == null) return;
+        slots.removeAllViews();
+        String[] names = {"Box No.", "Waybill No.", "Label TW"};
+        String[] vals, infos;
+        String result; boolean done; List<String[]> mism;
+        synchronized (setLock) {
+            vals = new String[]{sBox, sWb, sLabel};
+            infos = new String[]{sBoxInfo, sWbInfo, ""};
+            result = sResult; done = sDone; mism = new ArrayList<>(sMism);
+        }
+        String[] keys = {"box", "waybill", "label"};
+        int n = points();
+        String next = null;
+        for (int i = 0; i < n; i++) {
+            String v = vals[i], info = infos[i], state = v != null ? "กรอกแล้ว" : "ยังไม่ได้กรอก";
+            int bg = v != null ? 0xFFF0FDF4 : 0xFFFEF2F2, border = v != null ? 0xFF4ADE80 : 0xFFFCA5A5,
+                    fg = v != null ? 0xFF14532D : 0xFF991B1B, pill = v != null ? OK : 0xFFEF4444, pillFg = Color.WHITE;
+            for (String[] m : mism) if (m[0].equals(keys[i])) {
+                state = "ไม่ตรง"; info = (i == 0 ? "ที่ถูกต้อง: " : "ควรเป็น: ") + m[1];
+                bg = BAD; border = 0xFF991B1B; fg = Color.WHITE; pill = Color.WHITE; pillFg = BAD;
+            }
+            if (done && "not_found".equals(result) && i == 1) { state = "ไม่พบ"; bg = BAD; border = 0xFF991B1B; fg = Color.WHITE; pill = Color.WHITE; pillFg = BAD; }
+            if (v == null && next == null) next = names[i];
+            LinearLayout c = vbox();
+            c.setBackground(round(bg, dp(10), border));
+            c.setPadding(dp(8), dp(6), dp(8), dp(7));
+            TextView h = text((i + 1) + ". " + names[i], 12, fg, true);
+            h.setSingleLine(true);
+            c.addView(h);
+            TextView st = text(state, 11, pillFg, true);
+            st.setPadding(dp(6), 0, dp(6), dp(1));
+            st.setBackground(round(pill, dp(8), 0));
+            LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
+            stp.topMargin = dp(2);
+            c.addView(st, stp);
+            TextView val = text(v != null ? v : "—", 17, fg, true);
+            val.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            val.setAlpha(v != null ? 1f : .5f);
+            c.addView(val);
+            if (info != null && !info.isEmpty()) c.addView(text(info, 11, fg, false));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+            if (i > 0) lp.leftMargin = dp(6);
+            slots.addView(c, lp);
+        }
+        slotHint.setText(done ? "ยิงเลขถัดไปเพื่อเริ่มชุดใหม่" : "รอยิง: " + (next == null ? "-" : next));
     }
 
     private EditText activeField() {
         if (refQ != null) return refQ;
-        View f = getWindow().getDecorView().findFocus();
-        if (f == c2) return c2;
-        if (f == c1) return c1;
-        return (c1.getText().length() > 0 && c2.getText().length() == 0) ? c2 : c1;
+        return c1;
     }
 
     private void refocus() {
@@ -580,21 +630,8 @@ public class MainActivity extends Activity {
             e.setText("");
             if (!v.isEmpty()) doRef(v);
         } else if (e == c1) {
-            if (v.isEmpty()) { c1.setText(""); return; }
-            c1Sent = v; c1Shown = Scan.show(v);
-            c1.setText(c1Shown);
-            c2.requestFocus();
-            c2.selectAll();
-        } else if (e == c2) {
-            if (v.isEmpty()) { c2.setText(""); return; }
-            c2.setText(Scan.show(v));
-            String typed = c1.getText().toString();
-            String first = typed.equals(c1Shown) ? c1Sent : Scan.clean(typed);
-            if (first.isEmpty()) { c1.setText(""); c1.requestFocus(); return; }
-            // clear right away so the next pair can be scanned while this one is checked
-            c1.setText(""); c2.setText("");
-            c1.requestFocus();
-            doCross(first, v);
+            e.setText("");
+            if (!v.isEmpty()) doScan(v);
         }
     }
 
@@ -661,42 +698,82 @@ public class MainActivity extends Activity {
         refreshLogs(1500);
     }
 
-    private void doCross(final String first, final String second) {
-        final boolean wb = wbFirst();
+    /** Cross Ref Check: the server says which field the scan is and checks the set once every field is in. */
+    private void doScan(final String q) {
         final String day = opDate();
-        List<String[]> p = pairs(wb ? "Waybill No." : "Box No.", Scan.show(first), "hl");
-        p.add(new String[]{wb ? "Box No." : "Waybill No.", Scan.show(second), "hl"});
-        startWait(p);
+        final int pts = points();
         net.execute(new Runnable() {
             @Override public void run() {
                 try {
                     JSONObject body = new JSONObject();
-                    body.put("order", wb ? "wb" : "bw");
-                    body.put("first", first);
-                    body.put("second", second);
+                    synchronized (setLock) {
+                        if (sDone) { sBox = sWb = sLabel = sResult = null; sBoxInfo = sWbInfo = ""; sDone = false; sMism.clear(); }
+                        body.put("box", sBox == null ? JSONObject.NULL : sBox);
+                        body.put("waybill", sWb == null ? JSONObject.NULL : sWb);
+                        body.put("label", sLabel == null ? JSONObject.NULL : sLabel);
+                    }
+                    body.put("points", pts);
+                    body.put("q", q);
                     body.put("date", day);
-                    final JSONObject d = api.post("/api/checker/cross", body);
-                    ui.post(new Runnable() { @Override public void run() { showCross(wb, d); } });
+                    final JSONObject d = api.post("/api/checker/scan", body);
+                    JSONObject set = d.optJSONObject("set");
+                    String field = d.isNull("field") ? null : d.optString("field");
+                    if (field != null && set != null) {
+                        synchronized (setLock) {
+                            sBox = set.isNull("box") ? null : set.optString("box");
+                            sWb = set.isNull("waybill") ? null : set.optString("waybill");
+                            sLabel = set.isNull("label") ? null : set.optString("label");
+                            JSONObject info = d.optJSONObject("info");
+                            if (sBox == null) sBoxInfo = "";
+                            if (sWb == null) sWbInfo = "";
+                            if ("box".equals(field) && info != null) sBoxInfo = info.optInt("count") + " รายการ";
+                            if ("waybill".equals(field) && info != null) sWbInfo = "Box " + info.optString("box_no");
+                            if (d.optBoolean("complete")) {
+                                sDone = true;
+                                sResult = d.optString("result");
+                                sMism.clear();
+                                JSONArray ms = d.optJSONArray("mismatches");
+                                for (int i = 0; ms != null && i < ms.length(); i++)
+                                    sMism.add(new String[]{ms.optJSONObject(i).optString("field"), ms.optJSONObject(i).optString("expected")});
+                            }
+                        }
+                    }
+                    ui.post(new Runnable() { @Override public void run() { showScan(d); } });
                 } catch (final Exception e) {
-                    ui.post(new Runnable() { @Override public void run() { onError(e, null, Scan.show(first) + " / " + Scan.show(second)); } });
+                    ui.post(new Runnable() { @Override public void run() { onError(e, null, Scan.show(q)); } });
                 }
             }
         });
     }
 
-    private void showCross(boolean wb, JSONObject d) {
+    private void showScan(JSONObject d) {
         if (!checkerShown) return;
+        drawSlots();
+        if (d.isNull("field")) { // neither a Box No. nor a Waybill No.
+            scanNo++;
+            prefs.edit().putInt("scanNo", scanNo).apply();
+            String v = d.optString("value");
+            panel(R_NF, "ไม่พบในระบบ", pairs("เลขที่ยิง", v, "hl big"), d.optString("message"), v + " → ไม่พบ");
+            refreshLogs(1200);
+            return;
+        }
+        if (!d.optBoolean("complete")) { buzzScan(); return; }
+        scanNo++;
+        prefs.edit().putInt("scanNo", scanNo).apply();
+        JSONObject set = d.optJSONObject("set");
         String r = d.optString("result");
-        List<String[]> p = new ArrayList<>();
-        String[] w = {"Waybill No. (ที่ยิง)", d.optString("waybill_no"), "hl big"};
-        String[] b = {"Box No. (ที่ยิง)", d.optString("box_no"), "hl big"};
-        p.add(wb ? w : b);
-        p.add(wb ? b : w);
-        if ("mismatch".equals(r)) p.add(new String[]{"กล่องที่ถูกต้อง", d.optString("expected_box"), "big"});
+        List<String[]> p = pairs("Box No.", set.optString("box"), "hl big");
+        p.add(new String[]{"Waybill No.", set.optString("waybill"), "hl big"});
+        if (d.optInt("points") == 3) p.add(new String[]{"Label TW", set.optString("label"), "hl big"});
+        JSONArray ms = d.optJSONArray("mismatches");
+        for (int i = 0; ms != null && i < ms.length(); i++) {
+            JSONObject m = ms.optJSONObject(i);
+            p.add(new String[]{"box".equals(m.optString("field")) ? "กล่องที่ถูกต้อง" : "Label TW ที่ถูกต้อง", m.optString("expected"), "big"});
+        }
         if (!d.isNull("operation_date") && !d.optString("operation_date").isEmpty()) p.add(new String[]{"Operation Date", d.optString("operation_date"), ""});
         String title = "match".equals(r) ? "ตรง ถูกต้อง" : "mismatch".equals(r) ? "ไม่ตรง!" : "ไม่พบในระบบ";
         panel("match".equals(r) ? R_OK : "mismatch".equals(r) ? R_BAD : R_NF, title, p, d.optString("message"),
-                d.optString("waybill_no") + " / " + d.optString("box_no") + " → " + title);
+                set.optString("box") + " / " + set.optString("waybill") + (d.optInt("points") == 3 ? " / " + set.optString("label") : "") + " → " + title);
         refreshLogs(1200);
     }
 
@@ -788,8 +865,12 @@ public class MainActivity extends Activity {
             String at = r.optString("created_at");
             int sp = at.indexOf(' ');
             String time = sp > 0 ? at.substring(sp + 1) : at;
-            String type = "ref".equals(r.optString("mode")) ? "Ref" : ("bw".equals(r.optString("check_order")) ? "Box→Waybill" : "Waybill→Box");
-            String in = r.optString("input1") + (r.isNull("input2") || r.optString("input2").isEmpty() ? "" : " → " + r.optString("input2"));
+            String co = r.optString("check_order");
+            boolean pts = "p2".equals(co) || "p3".equals(co);
+            String type = "ref".equals(r.optString("mode")) ? "Ref" : pts ? ("p3".equals(co) ? "3 จุด" : "2 จุด") : ("bw".equals(co) ? "Box→Waybill" : "Waybill→Box");
+            boolean has2 = !(r.isNull("input2") || r.optString("input2").isEmpty());
+            String in = pts && has2 ? r.optString("input2") + " / " + r.optString("input1") + (r.isNull("input3") || r.optString("input3").isEmpty() ? "" : " / " + r.optString("input3"))
+                    : r.optString("input1") + (has2 ? " → " + r.optString("input2") : "");
             out.add(new Row(time, in, type + " · " + (r.isNull("detail") ? "" : r.optString("detail")), color, tag));
         }
         listTitle.setText("ประวัติการตรวจวันนี้ (" + out.size() + ")");
@@ -806,7 +887,7 @@ public class MainActivity extends Activity {
 
     private void renderIdle() {
         resultBox.removeAllViews();
-        TextView t = text(tab.equals("ref") ? "ยิงบาร์โค้ด Waybill No. หรือ Box No." : "ยิงบาร์โค้ดทีละคู่: ช่อง 1 แล้วช่อง 2", 16, MUTED, true);
+        TextView t = text(tab.equals("ref") ? "ยิงบาร์โค้ด Waybill No. หรือ Box No." : (points() == 3 ? "ยิงตามลำดับ: Box No. → Waybill No. → Label TW" : "ยิงตามลำดับ: Box No. → Waybill No."), 16, MUTED, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(12), dp(22), dp(12), dp(22));
         t.setBackground(round(Color.WHITE, dp(14), LINE));
@@ -959,6 +1040,11 @@ public class MainActivity extends Activity {
         alertFrame.setAlpha(0f);
     }
 
+    /** a field of the set was filled: a short tick only (the full sound / vibration is for the result) */
+    private void buzzScan() {
+        if (prefs.getBoolean("vibrate", true) && vibrator != null) try { vibrator.vibrate(25); } catch (Exception ignored) {}
+    }
+
     private void buzz(int cls) {
         if (prefs.getBoolean("sound", true)) beeper.play(cls == R_OK);
         if (prefs.getBoolean("vibrate", true) && vibrator != null) {
@@ -1094,7 +1180,7 @@ public class MainActivity extends Activity {
         boolean on = !prefs.getBoolean("keyboard", false);
         prefs.edit().putBoolean("keyboard", on).apply();
         kbBtn.setAlpha(on ? 1f : .55f);
-        EditText[] fs = {refQ, c1, c2};
+        EditText[] fs = {refQ, c1};
         for (EditText f : fs) if (f != null) f.setShowSoftInputOnFocus(on);
         EditText t = activeField();
         t.requestFocus();
