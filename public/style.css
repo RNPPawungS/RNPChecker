@@ -311,6 +311,7 @@ details summary{cursor:pointer}
 @keyframes sl-pulse{0%{box-shadow:0 0 0 0 rgba(21,128,61,.45)}70%,100%{box-shadow:0 0 0 6px rgba(21,128,61,0)}}
 @keyframes sl-blink{from{opacity:1}to{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.sheetlive .dot{animation:none!important}}
+@media (max-width:379px){.sheetlive .age{display:none}} /* very narrow phones: label + state only (details in the tooltip) */
 .top.live ~ main.wrap{padding-top:40px}
 
 /* ---------- flatpickr ---------- */

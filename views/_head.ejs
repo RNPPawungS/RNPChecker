@@ -31,8 +31,8 @@
 </div>
   <%# Live API status, top center of every page: Google Sheet connector (sheet.js live()) and the Android app API (appstatus.js live()), refreshed from /api/live/status %>
   <div class="livebar" id="livebar" role="status" aria-live="polite">
-    <a class="sheetlive s-<%= ls.sheet.state %>" data-k="sheet" href="/upload" title="Google Sheet API Status">
-      <span class="dot" aria-hidden="true"></span><b>Google Sheet API Status</b><span class="st"></span><span class="age"></span>
+    <a class="sheetlive s-<%= ls.sheet.state %>" data-k="sheet" href="/upload" title="Google Sheet Connector API Status">
+      <span class="dot" aria-hidden="true"></span><b>Google Sheet Connector API Status</b><span class="st"></span><span class="age"></span>
     </a>
     <a class="sheetlive s-<%= ls.android.state %>" data-k="android" href="/checker" title="Android API Status">
       <span class="dot" aria-hidden="true"></span><b>Android API Status</b><span class="st"></span><span class="age"></span>
@@ -61,7 +61,7 @@
       var since = (Date.now() - at) / 1000;
       // Google Sheet
       var g = s.sheet, gst = net ? 'net' : g.state, ok = plus(g.okAgo, since);
-      var tip = ['Google Sheet API Status: ' + L[gst]];
+      var tip = ['Google Sheet Connector API Status: ' + L[gst]];
       if (g.tab && gst !== 'off') tip.push('Sheet "' + g.tab + '" · ' + L.every.replace('{s}', g.every));
       if (ok != null) tip.push(L.last + ': ' + age(ok));
       if (g.pending) tip.push(L.pend.replace('{n}', g.pending));
