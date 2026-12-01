@@ -26,6 +26,7 @@ module.exports = function registerChecker(app, { db, auth }) {
     let m = /^(\d{5})-(\d{1,3})$/.exec(v); if (m) return m[1] + m[2];
     m = /^(\d{5})(\d{1,3})$/.exec(v); return m ? `${m[1]}-${m[2]}` : null;
   };
+  const dashed = (v) => { const m = /^(\d{5})(\d{1,3})$/.exec(v); return m ? `${m[1]}-${m[2]}` : v; };
   const boxForms = (fs) => [...new Set(fs.flatMap((f) => [f, subBox(f)]).filter(Boolean))];
   // each lookup takes the forms of one scan (as scanned, then without Codabar letters) and uses the first that exists
   const byWaybill = async (fs, day) => {
@@ -132,7 +133,8 @@ module.exports = function registerChecker(app, { db, auth }) {
   // Label No. (Label TW) is not a field of its own in the data: it shows the Box No. of the parcel (it may have extra
   // letters around it, such as a TW prefix). The old 2-field /api/checker/cross stays for the Android app.
   const norm = (v) => String(v ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  const labelFits = (label, box) => { const l = norm(label); const b = norm(box); return !!b && (l === b || l.includes(b)); };
+  // the Label TW is the Box No., with or without letters in front (TW78783-2 = 78783-2 = 787832)
+  const labelFits = (label, box) => { const b = norm(box); return !!b && norm(label).replace(/^[A-Z]+/, '') === b; };
   const slot = (v) => { const s = String(v ?? '').trim().slice(0, 64); return s || null; };
 
   app.post('/api/checker/scan', auth, json, async (req, res) => {
@@ -146,16 +148,17 @@ module.exports = function registerChecker(app, { db, auth }) {
     const wb = await byWaybill(qs, day);
     const bx = wb ? { n: 0 } : await boxCount(qs, day);
     let field = null; let value = null; let info = {};
-    if (points === 3 && !set.label && set.box && !wb && bx.n) {
-      // the Box No. a second time: the Label TW (same number as the Box No.)
-      field = 'label'; value = bx.box;
-    } else if (wb) {
+    // the set fills in order Box No. -> Waybill No. -> Label TW: once Box and Waybill are in, a Box No. or a number
+    // that is not in the data is the Label TW (shown as a sub-box with its dash, 787832 -> 78783-2)
+    const labelNext = points === 3 && set.box && set.waybill && !set.label;
+    if (wb) {
       field = 'waybill'; value = wb.waybill_no; info = { box_no: wb.box_no, operation_date: dmy(wb.operation_date) };
       if (set.waybill && set.waybill !== value) set.label = null; // a new parcel: its label is still to come
+    } else if (labelNext) {
+      field = 'label'; value = bx.n ? dashed(bx.box) : q;
     } else if (bx.n) {
       field = 'box'; value = bx.box; info = { count: bx.n };
-    } else if (points === 3 && !set.label) {
-      field = 'label'; value = q; // not in the data: a Label TW with extra letters (e.g. TW + Box No.)
+      if (set.box && set.box !== value) { set.waybill = null; set.label = null; } // a new box starts a new set
     }
 
     if (!field) {
