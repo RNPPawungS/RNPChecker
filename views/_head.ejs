@@ -30,8 +30,8 @@
   </form>
 </div>
   <%# Google Sheet API status, live: top center of every page (sheet.js live(), refreshed from /api/sheet/status) %>
-  <a class="sheetlive s-<%= sl.state %>" id="sheetlive" href="/upload" role="status" aria-live="polite" title="Google Sheet API">
-    <span class="dot" aria-hidden="true"></span><b>Google Sheet</b><span class="st"></span><span class="age"></span>
+  <a class="sheetlive s-<%= sl.state %>" id="sheetlive" href="/upload" role="status" aria-live="polite" title="Google Sheet API Status">
+    <span class="dot" aria-hidden="true"></span><b>Google Sheet API Status</b><span class="st"></span><span class="age"></span>
   </a>
   <script>
   (function () {
@@ -49,7 +49,7 @@
       el.className = 'sheetlive s-' + st;
       el.querySelector('.st').textContent = L[st];
       el.querySelector('.age').textContent = ok != null && (st === 'ok' || st === 'stale') ? age(ok) : '';
-      var tip = ['Google Sheet API: ' + L[st]];
+      var tip = ["Google Sheet API Status: " + L[st]];
       if (s.tab && st !== 'off') tip.push('Sheet "' + s.tab + '" · ' + L.every.replace('{s}', s.every));
       if (ok != null) tip.push(L.last + ': ' + age(ok));
       if (s.pending) tip.push(L.pend.replace('{n}', s.pending));
