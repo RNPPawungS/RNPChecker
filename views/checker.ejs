@@ -218,7 +218,7 @@
         if (done && last && last.result === 'not_found' && f === 'waybill') { cls = 'bad'; state = L.notFound; }
         return '<div class="slot ' + cls + '"><div class="sh"><span class="sn">' + (i + 1) + '</span>' + NAME[f] + '<em>' + esc(state) + '</em></div>' +
           '<b class="mono">' + (v ? esc(v) : '—') + '</b>' + (s ? '<small>' + esc(s) + '</small>' : '') + '</div>';
-      }).join('') + '<div class="slotHint muted sm">' + esc(done ? L.newSet : L.next.replace('{what}', fields().filter(function (f) { return !set[f]; }).map(function (f) { return NAME[f]; }).join(' / '))) + '</div>';
+      }).join('') + '<div class="slotHint muted sm">' + esc(done ? L.newSet : L.next.replace('{what}', (fields().filter(function (f) { return !set[f]; }).map(function (f) { return NAME[f]; })[0] || ''))) + '</div>';
     }
     newSet(); drawSlots();
     document.querySelectorAll('input[name=points]').forEach(function (r) {
