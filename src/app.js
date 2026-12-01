@@ -91,6 +91,7 @@ app.use((req, res, next) => {
   res.locals.user = req.user;
   res.locals.path = req.path;
   res.locals.dmy = dmy;
+  res.locals.sheetLive = () => sheet.live(); // Google Sheet API status in the header (_head.ejs); `sheet` is set up below
   res.locals.flash = req.session?.flash;
   if (req.session) delete req.session.flash;
   next();

@@ -16,8 +16,8 @@
 <% const langSwitch = function () { %><div class="lang" role="group" aria-label="<%= t('ภาษา') %>">
   <% langs.forEach(function (l) { %><a href="/lang/<%= l[0] %>" class="<%= lang === l[0] ? 'on' : '' %>" title="<%= l[1] %>" aria-label="<%= l[1] %>" lang="<%= l[2] %>"<%- lang === l[0] ? ' aria-current="true"' : '' %>><%- flag[l[0]] %></a><% }) %>
 </div><% } %>
-<% if (active) { %>
-<header class="top"><div class="wrap bar">
+<% if (active) { const sl = sheetLive(); %>
+<header class="top live"><div class="wrap bar">
   <a class="brand" href="/"><span class="logo"><%- icon('box', 'style="color:#fff"') %></span><span>Packing<small>RNP Express</small></span></a>
   <nav>
     <% nav.forEach(function (n) { %><a href="<%= n[0] %>" class="<%= on(n[0]) ? 'on' : '' %>"><%- icon(n[2]) %><%= n[1] %></a><% }) %>
@@ -28,7 +28,48 @@
     <span class="who"><b><%= user.name || user.email %></b><span><%= user.email %></span></span>
     <button class="icon-btn" title="<%= t('ออกจากระบบ') %>" aria-label="<%= t('ออกจากระบบ') %>"><%- icon('logout') %></button>
   </form>
-</div></header>
+</div>
+  <%# Google Sheet API status, live: top center of every page (sheet.js live(), refreshed from /api/sheet/status) %>
+  <a class="sheetlive s-<%= sl.state %>" id="sheetlive" href="/upload" role="status" aria-live="polite" title="Google Sheet API">
+    <span class="dot" aria-hidden="true"></span><b>Google Sheet</b><span class="st"></span><span class="age"></span>
+  </a>
+  <script>
+  (function () {
+    var el = document.getElementById('sheetlive');
+    var L = <%- JSON.stringify({
+      ok: t('เชื่อมต่อแล้ว'), busy: t('กำลังตรวจ Sheet'), error: t('เชื่อมต่อไม่ได้'), stale: t('ไม่ตอบสนอง'),
+      wait: t('กำลังเริ่มต้น'), off: t('ยังไม่ได้ตั้งค่า'), net: t('ติดต่อ server ไม่ได้'),
+      s: t('{s} วิที่แล้ว'), m: t('{m} นาทีที่แล้ว'), last: t('ตรวจล่าสุด'), every: t('ตรวจทุก {s} วินาที'), pend: t('รอ Import {n} แถว'),
+    }).replace(/</g, '\\u003c') %>;
+    var s = <%- JSON.stringify(sl).replace(/</g, '\\u003c') %>, at = Date.now(), net = false;
+    function age(sec) { return sec < 60 ? L.s.replace('{s}', sec) : L.m.replace('{m}', Math.floor(sec / 60)); }
+    function draw() {
+      var st = net ? 'net' : s.state, since = (Date.now() - at) / 1000;
+      var ok = s.okAgo == null ? null : Math.round(s.okAgo + since);
+      el.className = 'sheetlive s-' + st;
+      el.querySelector('.st').textContent = L[st];
+      el.querySelector('.age').textContent = ok != null && (st === 'ok' || st === 'stale') ? age(ok) : '';
+      var tip = ['Google Sheet API: ' + L[st]];
+      if (s.tab && st !== 'off') tip.push('Sheet "' + s.tab + '" · ' + L.every.replace('{s}', s.every));
+      if (ok != null) tip.push(L.last + ': ' + age(ok));
+      if (s.pending) tip.push(L.pend.replace('{n}', s.pending));
+      if (s.error && !net) tip.push(s.error);
+      el.title = tip.join('\n');
+    }
+    function poll() {
+      if (document.hidden) return;
+      fetch('/api/sheet/status', { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) throw 0; return r.json(); })
+        .then(function (j) { s = j; at = Date.now(); net = false; draw(); })
+        .catch(function () { net = true; draw(); });
+    }
+    draw();
+    setInterval(draw, 1000);
+    setInterval(poll, 5000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  })();
+  </script>
+</header>
 <% } else { %>
 <div class="lang-float"><% langSwitch() %></div>
 <% } %>

@@ -129,7 +129,7 @@ module.exports = function sheetConnector({ db, log }) {
   const cfg = config();
   const enabled = Boolean(cfg.id && cfg.keyFile);
   const st = {
-    enabled, tab: cfg.tab, every: cfg.every, running: false, lastCheckAt: null, rows: null, pending: 0, lastError: null, lastImport: null,
+    enabled, tab: cfg.tab, every: cfg.every, running: false, lastCheckAt: null, lastTryAt: null, rows: null, pending: 0, lastError: null, lastImport: null,
   };
   let user = null;               // the "Google Sheet Connector" user that imports are saved under
   let seenErrors = new Set();    // error rows of the previous check
@@ -156,6 +156,7 @@ module.exports = function sheetConnector({ db, log }) {
     if (!enabled) return { error: 'ยังไม่ได้ตั้งค่า Google Sheet connector' };
     if (st.running) return { busy: true };
     st.running = true;
+    st.lastTryAt = new Date();
     try {
       const sheet = await readSheet(cfg);
       st.lastCheckAt = new Date(); st.rows = sheet.rows.length; st.lastError = null; lastLoggedError = null;
@@ -236,8 +237,34 @@ module.exports = function sheetConnector({ db, log }) {
     ...st, lastCheckAt: local(st.lastCheckAt), lastImport: st.lastImport && { ...st.lastImport, at: local(st.lastImport.at) }, lock: lock.state().busy?.who || null,
   });
 
-  /** Routes: admins can check the sheet now (button on the import history page). */
+  /**
+   * Live status for the indicator at the top center of every page (_head.ejs, polled from /api/sheet/status):
+   *   off    not set up             wait   set up, first check not done yet
+   *   busy   reading / importing    ok     the last check reached the Google Sheet API
+   *   error  the last check failed  stale  no check finished for 3 poll intervals (+30 s)
+   * Ages are in seconds, counted on the server (the browser clock may be off).
+   */
+  function live() {
+    const now = Date.now();
+    const ago = (d) => (d ? Math.max(0, Math.round((now - d.getTime()) / 1000)) : null);
+    let state = 'ok';
+    if (!enabled) state = 'off';
+    else if (st.running || lock.state().busy?.who === 'sheet') state = 'busy';
+    else if (st.lastError) state = 'error';
+    else if (!st.lastCheckAt) state = 'wait';
+    else if (ago(st.lastCheckAt) > cfg.every * 3 + 30) state = 'stale';
+    return {
+      state, every: cfg.every, tab: cfg.tab, okAgo: ago(st.lastCheckAt), tryAgo: ago(st.lastTryAt), pending: st.pending, error: st.lastError,
+    };
+  }
+
+  /** Routes: admins can check the sheet now (button on the import history page); everyone signed in reads the live status. */
   function routes(app, { auth, admin, flash }) {
+    app.get('/api/sheet/status', auth, (req, res) => {
+      const s = live();
+      res.set('Cache-Control', 'no-store').json({ ...s, error: s.error ? req.t(s.error) : null });
+    });
+
     app.post('/import/sheet', auth, admin, async (req, res) => {
       const r = await check({ manual: true, by: req.user.email });
       if (r.error) flash(req, 'error', req.t(r.error));
@@ -250,7 +277,7 @@ module.exports = function sheetConnector({ db, log }) {
     });
   }
 
-  return { check, start, stop, status, routes, CONNECTOR_EMAIL };
+  return { check, start, stop, status, live, routes, CONNECTOR_EMAIL };
 };
 
 module.exports.CONNECTOR_EMAIL = CONNECTOR_EMAIL;
