@@ -4,7 +4,7 @@
   const fbtn = (id, col, on) => `<button type="button" class="fbtn${on ? ' on' : ''}" data-pop="${id}" aria-haspopup="dialog" aria-expanded="false" title="${t('ตัวกรอง')}" aria-label="${t('กรอง {col}', { col })}">${icon('filter')}</button>`;
   const allUsers = !sel.users.length; const allActs = !sel.actions.length;
 %>
-<div class="phead"><div><h1><%= t('ประวัติการใช้งาน') %></h1><p><%= t('ใครทำอะไรในระบบ เมื่อไร (เห็นเฉพาะผู้ดูแลระบบ)') %></p></div></div>
+<div class="phead"><div><h1><%= t('ประวัติการใช้งาน') %></h1><p><%= isAdmin ? t('การใช้งานของผู้ใช้ทุกคน: ใครทำอะไรในระบบ เมื่อไร (ผู้ดูแลระบบ)') : t('การใช้งานของคุณ: ทำอะไรในระบบ เมื่อไร') %></p></div></div>
 <form method="get" action="/activity" id="af" class="card table">
 <div class="tbar">
   <span><%- t.h('ทั้งหมด <b>{n}</b> รายการ', { n: total.toLocaleString() }) %></span>
@@ -16,7 +16,7 @@
 <div class="scroll"><table class="activity">
 <thead><tr>
   <th><div class="th"><span><%= t('เวลา') %></span><%- fbtn('f-time', t('เวลา'), sel.from || sel.to) %></div></th>
-  <th><div class="th"><span><%= t('ผู้ใช้') %></span><%- fbtn('f-user', t('ผู้ใช้'), !allUsers) %></div></th>
+  <% if (isAdmin) { %><th><div class="th"><span><%= t('ผู้ใช้') %></span><%- fbtn('f-user', t('ผู้ใช้'), !allUsers) %></div></th><% } %>
   <th><div class="th"><span><%= t('การกระทำ') %></span><%- fbtn('f-action', t('การกระทำ'), !allActs) %></div></th>
   <th><div class="th"><span><%= t('รายละเอียด') %></span><%- fbtn('f-text', t('รายละเอียด'), sel.q) %></div></th>
 </tr></thead>
@@ -24,12 +24,12 @@
 <% rows.forEach(r => { %>
 <tr>
   <td class="nowrap sm"><%= r.when %></td>
-  <td class="sm"><% if (r.name) { %><b><%= r.name %></b><br><% } %><span class="muted"><%= r.email || '-' %></span></td>
+  <% if (isAdmin) { %><td class="sm"><% if (r.name) { %><b><%= r.name %></b><br><% } %><span class="muted"><%= r.email || (r.action === 'log_purge' ? t('ระบบ (อัตโนมัติ)') : '-') %></span></td><% } %>
   <td><span class="tag g-<%= r.group %>"><%= t(r.label) %></span></td>
   <td class="detail"><%= r.text %><% if (r.ref) { %> <a href="<%= r.ref %>"><%= t('ดูผล') %></a><% } %><% if (r.ip) { %><span class="muted sm ip">IP <%= r.ip %></span><% } %></td>
 </tr>
 <% }) %>
-<% if (!rows.length) { %><tr><td colspan="4" class="muted center"><%= t('ไม่พบข้อมูล') %></td></tr><% } %>
+<% if (!rows.length) { %><tr><td colspan="<%= isAdmin ? 4 : 3 %>" class="muted center"><%= t('ไม่พบข้อมูล') %></td></tr><% } %>
 </tbody></table></div>
 <%# pager: 100 rows a page, "page X of Y"; the number box jumps (form #pg below, so the filter popups never send a page) %>
 <% if (total) { const pbtn = (n, label, sym) => (n >= 1 && n <= pages && n !== page)
@@ -53,7 +53,7 @@
   <div class="quick"><button type="button" data-days="0"><%= t('วันนี้') %></button><button type="button" data-days="6"><%= t('7 วันล่าสุด') %></button><button type="button" data-days="29"><%= t('30 วันล่าสุด') %></button></div>
   <div class="fact"><button type="button" class="btn ghost sm" data-clear><%= t('ล้าง') %></button><button class="btn sm"><%= t('ตกลง') %></button></div>
 </div>
-<div class="fpop" id="f-user" tabindex="-1" role="dialog" aria-label="<%= t('กรอง {col}', { col: t('ผู้ใช้') }) %>" hidden>
+<% if (isAdmin) { %><div class="fpop" id="f-user" tabindex="-1" role="dialog" aria-label="<%= t('กรอง {col}', { col: t('ผู้ใช้') }) %>" hidden>
   <b class="ftitle"><%= t('กรอง {col}', { col: t('ผู้ใช้') }) %></b>
   <input type="search" class="fsearch" placeholder="<%= t('ค้นหาในรายการ') %>" aria-label="<%= t('ค้นหาในรายการ') %>">
   <div class="fsel"><button type="button" data-all><%= t('เลือกทั้งหมด') %></button> · <button type="button" data-none><%= t('ไม่เลือกทั้งหมด') %></button></div>
@@ -61,7 +61,7 @@
     <% users.forEach(u => { %><label><input type="checkbox" name="user" value="<%= u.id %>" <%= allUsers || sel.users.includes(u.id) ? 'checked' : '' %>><span><%= u.name || u.email %><% if (u.name) { %><small><%= u.email %></small><% } %><% if (u.deleted_at) { %><small>(<%= t('ลบแล้ว') %>)</small><% } %></span></label><% }) %>
   </div>
   <div class="fact"><button type="button" class="btn ghost sm" data-clear><%= t('ล้าง') %></button><button class="btn sm"><%= t('ตกลง') %></button></div>
-</div>
+</div><% } %>
 <div class="fpop" id="f-action" tabindex="-1" role="dialog" aria-label="<%= t('กรอง {col}', { col: t('การกระทำ') }) %>" hidden>
   <b class="ftitle"><%= t('กรอง {col}', { col: t('การกระทำ') }) %></b>
   <div class="fsel"><button type="button" data-all><%= t('เลือกทั้งหมด') %></button> · <button type="button" data-none><%= t('ไม่เลือกทั้งหมด') %></button></div>

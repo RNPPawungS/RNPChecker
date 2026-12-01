@@ -1,0 +1,123 @@
+<%- include('_head') %>
+<%
+  const size = (b) => { b = Number(b) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (i ? b.toFixed(b < 10 ? 2 : 1) : b) + ' ' + u[i]; };
+  const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+  const lvl = (p) => (p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'good');
+  const dur = (s) => { s = Math.floor(s); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (d ? t('{n} วัน', { n: d }) + ' ' : '') + t('{h} ชม. {m} นาที', { h, m }); };
+  const n = (v) => Number(v || 0).toLocaleString();
+  const meter = (used, total) => { const p = pct(used, total); return `<div class="meter ${lvl(p)}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span style="width:${Math.min(p, 100)}%"></span></div>`; };
+  const memP = pct(mem.used, mem.total);
+  const logTotal = logs.reduce((s, l) => s + Number(l.n), 0);
+  const older = Object.fromEntries(keeps.map((k) => [k.k, logs.reduce((s, l) => s + l.older[k.k], 0)]));
+%>
+<div class="phead"><div><h1>Maintenance</h1><p><%= t('สถานะเซิร์ฟเวอร์และการเก็บ log (เฉพาะผู้ดูแลระบบ)') %> · <%= host %> · <%= t('ข้อมูล ณ {time}', { time: dmy(now.toLocaleString('sv-SE').slice(0, 19)) }) %></p></div>
+  <a class="btn ghost" href="/maintenance"><%- icon('reset') %><%= t('รีเฟรช') %></a></div>
+
+<div class="mgrid">
+  <div class="card mcard">
+    <div class="mhead"><span class="ic"><%- icon('server') %></span><h3><%= t('พื้นที่ดิสก์') %></h3></div>
+    <% if (!disks.length) { %><p class="muted"><%= t('อ่านข้อมูลดิสก์ไม่ได้') %></p><% } %>
+    <% disks.forEach(d => { const p = d.pct; %>
+    <div class="mrow">
+      <div class="mline"><b><%= t(d.label) %></b><% if (d.dir !== '/') { %><span class="mono sm muted"><%= d.dir %></span><% } %><span class="mval <%= lvl(p) %>"><%= p %>%</span></div>
+      <%- meter(d.pct, 100) %>
+      <div class="msub"><%= t('ใช้ไป {u} จาก {t}', { u: size(d.used), t: size(d.total) }) %> · <%= t('ว่าง {f}', { f: size(d.free) }) %></div>
+    </div>
+    <% }) %>
+  </div>
+
+  <div class="card mcard">
+    <div class="mhead"><span class="ic blue"><%- icon('data') %></span><h3><%= t('หน่วยความจำ (RAM)') %></h3></div>
+    <div class="mrow">
+      <div class="mline"><b>RAM</b><span class="mval <%= lvl(memP) %>"><%= memP %>%</span></div>
+      <%- meter(mem.used, mem.total) %>
+      <div class="msub"><%= t('ใช้ไป {u} จาก {t}', { u: size(mem.used), t: size(mem.total) }) %> · <%= t('ว่าง {f}', { f: size(mem.avail) }) %></div>
+    </div>
+    <% if (mem.swapTotal) { const sp = pct(mem.swapUsed, mem.swapTotal); %>
+    <div class="mrow">
+      <div class="mline"><b>Swap</b><span class="mval <%= lvl(sp) %>"><%= sp %>%</span></div>
+      <%- meter(mem.swapUsed, mem.swapTotal) %>
+      <div class="msub"><%= t('ใช้ไป {u} จาก {t}', { u: size(mem.swapUsed), t: size(mem.swapTotal) }) %></div>
+    </div>
+    <% } %>
+    <dl class="mkv">
+      <dt><%= t('เว็บ Packing ใช้') %></dt><dd><%= size(mem.app) %></dd>
+      <dt>CPU load (1 / 5 / 15 <%= t('นาที') %>)</dt><dd><%= mem.load.map(x => x.toFixed(2)).join(' / ') %> · <%= mem.cpus %> CPU</dd>
+      <dt><%= t('เซิร์ฟเวอร์เปิดมาแล้ว') %></dt><dd><%= dur(mem.uptime) %></dd>
+      <dt><%= t('เว็บรันมาแล้ว') %></dt><dd><%= dur(mem.appUptime) %> · Node <%= node %></dd>
+    </dl>
+  </div>
+
+  <div class="card mcard">
+    <div class="mhead"><span class="ic green"><%- icon('data') %></span><h3><%= t('ฐานข้อมูล') %></h3></div>
+    <div class="mbig"><b><%= size(dbSize) %></b><span><%= t('ขนาดฐานข้อมูล "{db}" ทั้งหมด (ข้อมูล + index)', { db: dbName }) %></span></div>
+    <dl class="mkv">
+      <% tables.slice(0, 5).forEach(tb => { %><dt class="mono"><%= tb.name %></dt><dd><%= size(Number(tb.data) + Number(tb.idx)) %> · ~<%= n(tb.est) %> <%= t('แถว') %></dd><% }) %>
+    </dl>
+    <details class="mmore"><summary><%= t('ดูทุกตาราง ({n})', { n: tables.length }) %></summary>
+      <div class="scroll"><table class="compact">
+        <thead><tr><th><%= t('ตาราง') %></th><th class="num"><%= t('แถว (ประมาณ)') %></th><th class="num"><%= t('ข้อมูล') %></th><th class="num">Index</th><th class="num"><%= t('รวม') %></th></tr></thead>
+        <tbody><% tables.forEach(tb => { %><tr><td class="mono sm"><%= tb.name %></td><td class="num sm"><%= n(tb.est) %></td><td class="num sm"><%= size(tb.data) %></td><td class="num sm"><%= size(tb.idx) %></td><td class="num sm"><b><%= size(Number(tb.data) + Number(tb.idx)) %></b></td></tr><% }) %></tbody>
+      </table></div>
+      <p class="muted sm">MySQL <%= version %> · <%= t('ขนาดและจำนวนแถวจาก MySQL เป็นค่าประมาณ') %></p>
+    </details>
+  </div>
+</div>
+
+<div class="card">
+  <div class="mhead"><span class="ic amber"><%- icon('history') %></span><h3>Auto keep log</h3></div>
+  <p class="muted sm" style="margin-top:0"><%= t('log = ประวัติการใช้งานบนเว็บ และประวัติการตรวจของ Checker (เว็บและแอป Android) ที่แสดงในหน้า "ประวัติการใช้งาน" ข้อมูลพัสดุและประวัติ Import ไม่ถูกลบ') %></p>
+  <div class="scroll"><table class="compact mlogs">
+    <thead><tr><th>Log</th><th class="num"><%= t('จำนวน') %></th><th class="num"><%= t('ขนาด') %></th><th><%= t('เก่าสุด') %></th><th><%= t('ล่าสุด') %></th></tr></thead>
+    <tbody>
+      <% logs.forEach(l => { %><tr><td><%= t(l.label) %> <span class="mono sm muted"><%= l.table %></span></td><td class="num"><%= n(l.n) %></td><td class="num nowrap"><%= size(l.size) %></td><td class="sm nowrap"><%= l.oldest ? dmy(l.oldest) : '-' %></td><td class="sm nowrap"><%= l.newest ? dmy(l.newest) : '-' %></td></tr><% }) %>
+      <tr class="sum"><td><b><%= t('รวม') %></b></td><td class="num"><b><%= n(logTotal) %></b></td><td class="num nowrap"><b><%= size(logs.reduce((s, l) => s + l.size, 0)) %></b></td><td></td><td></td></tr>
+    </tbody>
+  </table></div>
+
+  <form method="post" action="/maintenance/logs" id="keepf" class="keepf">
+    <fieldset>
+      <legend><%= t('เก็บ log ย้อนหลัง') %></legend>
+      <div class="keeps">
+        <% keeps.forEach(k => { %><label class="keep<%= keep === k.k ? ' on' : '' %>"><input type="radio" name="keep" value="<%= k.k %>" <%= keep === k.k ? 'checked' : '' %>><span><b><%= t(k.label) %></b><small data-older="<%= older[k.k] %>"><%= t('เกิน {n} รายการ', { n: n(older[k.k]) }) %></small></span></label><% }) %>
+        <label class="keep<%= keep === 'off' ? ' on' : '' %>"><input type="radio" name="keep" value="off" <%= keep === 'off' ? 'checked' : '' %>><span><b><%= t('ไม่ลบอัตโนมัติ') %></b><small><%= t('เก็บทั้งหมด') %></small></span></label>
+      </div>
+    </fieldset>
+    <p class="muted sm" id="keepnote"></p>
+    <div class="row">
+      <button class="btn ghost" name="action" value="save"><%= t('บันทึก') %></button>
+      <button class="btn danger" name="action" value="purge" id="purgebtn"><%- icon('trash') %><span></span></button>
+    </div>
+    <p class="muted sm"><%= t('เมื่อเลือกระยะเวลาแล้วกดบันทึก ระบบจะลบ log ที่เก่ากว่านั้นอัตโนมัติทุก 6 ชั่วโมง ปุ่ม Purge ลบทันที (บันทึกระยะเวลาที่เลือกด้วย)') %></p>
+    <% if (lastPurge) { const m = lastPurge.meta || {}; %>
+    <p class="sm"><%= t('Purge ล่าสุด') %>: <%= dmy(lastPurge.created_at) %> · <%= lastPurge.email || t('ระบบ (อัตโนมัติ)') %> · <%= t('ลบ {n} รายการ', { n: n(Number(m.activity_logs || 0) + Number(m.check_logs || 0)) }) %></p>
+    <% } %>
+  </form>
+</div>
+<script>
+(function () {
+  var f = document.getElementById('keepf'), btn = document.getElementById('purgebtn'), note = document.getElementById('keepnote');
+  var L = <%- JSON.stringify({
+    purge: t('Purge log ที่เก่ากว่า {p}'), none: t('เลือกระยะเวลาก่อน Purge'), off: t('ไม่ลบ log อัตโนมัติ เก็บไว้ทั้งหมด'),
+    note: t('จะเก็บ log ย้อนหลัง {p} มี log ที่เก่ากว่านี้ {n} รายการ'),
+    confirm: t('ลบ log ที่เก่ากว่า {p} ทั้งหมด {n} รายการ ?\nลบแล้วกู้คืนไม่ได้'),
+  }).replace(/</g, '\\u003c') %>;
+  var LBL = <%- JSON.stringify(Object.fromEntries(keeps.map(k => [k.k, t(k.label)]))).replace(/</g, '\\u003c') %>;
+  function cur() { var r = f.querySelector('input[name=keep]:checked'); return r ? r.value : 'off'; }
+  function count(k) { var s = f.querySelector('input[value="' + k + '"] ~ span small[data-older]'); return s ? Number(s.getAttribute('data-older')) : 0; }
+  function draw() {
+    var k = cur(), off = k === 'off';
+    f.querySelectorAll('.keep').forEach(function (l) { l.classList.toggle('on', l.querySelector('input').checked); });
+    btn.querySelector('span').textContent = off ? L.none : L.purge.replace('{p}', LBL[k]);
+    btn.disabled = off;
+    note.textContent = off ? L.off : L.note.replace('{p}', LBL[k]).replace('{n}', count(k).toLocaleString());
+  }
+  f.addEventListener('change', draw);
+  f.addEventListener('submit', function (e) {
+    var k = cur();
+    if (e.submitter === btn && !confirm(L.confirm.replace('{p}', LBL[k]).replace('{n}', count(k).toLocaleString()))) e.preventDefault();
+  });
+  draw();
+})();
+</script>
+<%- include('_foot') %>

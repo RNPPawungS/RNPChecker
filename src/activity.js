@@ -1,4 +1,5 @@
-// Activity history (admin menu "ประวัติการใช้งาน"): who did what and when.
+// Activity history (menu "ประวัติการใช้งาน"): who did what and when.
+// Admins see everyone's activity (and can filter by user); other users see only their own.
 // Web actions are written to activity_logs by log(); Checker checks are already in check_logs and are shown with them.
 const { toDate } = require('./parse');
 
@@ -19,11 +20,14 @@ const ACTIONS = {
   user_delete: ['users', 'ลบผู้ใช้'],
   check_ref: ['check', 'Ref Check'],
   check_cross: ['check', 'Cross Ref Check'],
+  log_keep: ['maint', 'ตั้งค่าเก็บ log'],
+  log_purge: ['maint', 'Purge log'],
 };
-const GROUPS = { auth: 'เข้าสู่ระบบ / ออกจากระบบ', data: 'เพิ่ม / แก้ไข / ลบข้อมูล', file: 'Import / Export', users: 'จัดการผู้ใช้', check: 'Checker' };
+const GROUPS = { auth: 'เข้าสู่ระบบ / ออกจากระบบ', data: 'เพิ่ม / แก้ไข / ลบข้อมูล', file: 'Import / Export', users: 'จัดการผู้ใช้', check: 'Checker', maint: 'Maintenance' };
 const ROLE = { admin: 'ผู้ดูแล', user: 'ผู้ใช้' };
 const STATUS = { pending: 'รออนุมัติ', active: 'ใช้งาน', disabled: 'ระงับ|status' };
 const RESULT = { found: 'พบ', match: 'ตรง', mismatch: 'ไม่ตรง', not_found: 'ไม่พบ' };
+const KEEP = { off: 'เก็บทั้งหมด', '7d': '7 วัน', '14d': '14 วัน', '1m': '1 เดือน', '3m': '3 เดือน' }; // maintenance.js
 const PER_PAGE = 100; // newest first, 100 rows a page
 
 module.exports = function activity(app, { db, auth, admin, dmy }) {
@@ -73,17 +77,23 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
         }
         return `${r.corder === 'bw' ? 'Box → Waybill' : 'Waybill → Box'}: ${r.in1} / ${r.in2} · ${res}`;
       }
+      case 'log_keep': return `${t(KEEP[m.from] || m.from)} → ${t(KEEP[m.to] || m.to)}`;
+      case 'log_purge': return (m.auto ? t('อัตโนมัติ') + ' · ' : '') + t('เก่ากว่า {p}', { p: t(KEEP[m.keep] || m.keep) }) + ' · '
+        + t('ลบ {n} รายการ', { n: n(Number(m.activity_logs || 0) + Number(m.check_logs || 0)) })
+        + ` (${t('เว็บ')} ${n(m.activity_logs)} · Checker ${n(m.check_logs)})`;
       default: return '';
     }
   }
 
   // Filters sit in the column headers (like a Google Sheets filter): time = from/to, user = user ids, action = action keys,
   // details = text. Several values of user / action may be chosen; none means no filter.
-  app.get('/activity', auth, admin, async (req, res) => {
+  app.get('/activity', auth, async (req, res) => {
     const q = req.query;
+    const isAdmin = req.user.role === 'admin';
     let page = Math.max(1, parseInt(q.page, 10) || 1);
     const many = (v) => [...new Set([].concat(v ?? []).map(String))];
-    const userIds = many(q.user).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    // not an admin: always only their own rows (a ?user= in the URL is ignored)
+    const userIds = isAdmin ? many(q.user).map(Number).filter((n) => Number.isInteger(n) && n > 0) : [req.user.id];
     const acts = many(q.action).filter((a) => ACTIONS[a]);
     const from = toDate(q.from); const to = toDate(q.to);
     const text = String(q.q || '').trim().slice(0, 100);
@@ -143,11 +153,11 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
       r.forEach((x) => full.set('c' + x.id, x));
     }
     const rows = ids.map((x) => full.get(x.src + x.id)).filter(Boolean);
-    const [users] = await db.query('SELECT id, email, name, deleted_at FROM users ORDER BY deleted_at IS NOT NULL, email');
+    const [users] = isAdmin ? await db.query('SELECT id, email, name, deleted_at FROM users ORDER BY deleted_at IS NOT NULL, email') : [[]];
 
     // what the header filters show, and a chip for each active filter (its x link drops just that filter)
     const t = req.t;
-    const sel = { users: userIds, actions: acts, from: from ? q.from : '', to: to ? q.to : '', q: text };
+    const sel = { users: isAdmin ? userIds : [], actions: acts, from: from ? q.from : '', to: to ? q.to : '', q: text };
     const url = (drop) => {
       const u = new URLSearchParams();
       if (drop !== 'time') { if (sel.from) u.append('from', sel.from); if (sel.to) u.append('to', sel.to); }
@@ -158,16 +168,16 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
     };
     const chips = [];
     if (sel.from || sel.to) chips.push({ text: t('เวลา: {v}', { v: `${sel.from || '…'} – ${sel.to || '…'}` }), href: url('time') });
-    if (userIds.length) {
+    if (sel.users.length) {
       const one = users.find((u) => u.id === userIds[0]);
       chips.push({ text: t('ผู้ใช้: {v}', { v: userIds.length === 1 ? (one ? one.email : '#' + userIds[0]) : t('{n} คน', { n: userIds.length }) }), href: url('user') });
     }
     if (acts.length) chips.push({ text: t('การกระทำ: {v}', { v: acts.length === 1 ? t(ACTIONS[acts[0]][1]) : t('{n} แบบ', { n: acts.length }) }), href: url('action') });
     if (text) chips.push({ text: t('ข้อความ: "{v}"', { v: text }), href: url('q') });
-    const groups = Object.entries(GROUPS).map(([g, label]) => ({ label, actions: Object.keys(ACTIONS).filter((k) => ACTIONS[k][0] === g).map((k) => ({ key: k, label: ACTIONS[k][1] })) }));
+    const groups = Object.entries(GROUPS).filter(([g]) => isAdmin || (g !== 'users' && g !== 'maint')).map(([g, label]) => ({ label, actions: Object.keys(ACTIONS).filter((k) => ACTIONS[k][0] === g).map((k) => ({ key: k, label: ACTIONS[k][1] })) }));
 
     res.render('activity', {
-      sel, chips, groups, total, page, pages, perPage: PER_PAGE, users,
+      isAdmin, sel, chips, groups, total, page, pages, perPage: PER_PAGE, users,
       pageUrl: (n) => { const base = url(null); return n === 1 ? base : base + (base.includes('?') ? '&' : '?') + 'page=' + n; },
       rows: rows.map((r) => ({ ...r, when: dmy(r.created_at), group: (ACTIONS[r.action] || ['other'])[0], label: (ACTIONS[r.action] || [, r.action])[1], text: describe(r, req.t) })),
     });
