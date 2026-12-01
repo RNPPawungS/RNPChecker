@@ -65,7 +65,14 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
         m.role && `${t('สิทธิ์')} → ${t(ROLE[m.role] || m.role)}`].filter(Boolean).join(', ');
       case 'user_delete': return m.email || '';
       case 'check_ref': return `${r.in1} · ${t(RESULT[r.result] || r.result)}` + (r.detail ? ` · ${t(r.detail)}` : '');
-      case 'check_cross': return `${r.corder === 'bw' ? 'Box → Waybill' : 'Waybill → Box'}: ${r.in1} / ${r.in2} · ${t(RESULT[r.result] || r.result)}`;
+      case 'check_cross': {
+        const res = t(RESULT[r.result] || r.result);
+        if (r.corder === 'p2' || r.corder === 'p3') {
+          const nums = r.in2 == null ? r.in1 : `Box ${r.in2} / Waybill ${r.in1}` + (r.in3 ? ` / Label ${r.in3}` : '');
+          return `${t(r.corder === 'p3' ? 'เช็ค 3 จุด' : 'เช็ค 2 จุด')}: ${nums} · ${res}`;
+        }
+        return `${r.corder === 'bw' ? 'Box → Waybill' : 'Waybill → Box'}: ${r.in1} / ${r.in2} · ${res}`;
+      }
       default: return '';
     }
   }
@@ -132,7 +139,7 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
     }
     if (idsOf('c').length) {
       const [r] = await db.query(`SELECT 'c' src, c.id, c.user_id, u.email, u.name, CONCAT('check_', c.mode) action, c.created_at,
-        c.input1 in1, c.input2 in2, c.result, c.detail, c.check_order corder FROM check_logs c LEFT JOIN users u ON u.id=c.user_id WHERE c.id IN (?)`, [idsOf('c')]);
+        c.input1 in1, c.input2 in2, c.input3 in3, c.result, c.detail, c.check_order corder FROM check_logs c LEFT JOIN users u ON u.id=c.user_id WHERE c.id IN (?)`, [idsOf('c')]);
       r.forEach((x) => full.set('c' + x.id, x));
     }
     const rows = ids.map((x) => full.get(x.src + x.id)).filter(Boolean);

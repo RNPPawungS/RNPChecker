@@ -282,6 +282,16 @@ const EN = {
   'ยิง {what}': 'Scan {what}',
   'กรุณากรอกเลข': 'Please enter a number',
   'กรุณากรอกให้ครบทั้ง 2 ช่อง': 'Please fill in both fields',
+  // Cross Ref Check with one scan field (2 / 3 points)
+  'รูปแบบการเช็ค:': 'Check type:',
+  'เช็ค 2 จุด': '2-point check',
+  'เช็ค 3 จุด': '3-point check',
+  'ยิง barcode หรือพิมพ์เลข แล้วกด Enter': 'Scan a barcode or type a number, then press Enter',
+  'กรอกแล้ว': 'Entered',
+  'ยังไม่ได้กรอก': 'Not entered',
+  'รอยิง: {what}': 'Waiting for: {what}',
+  'Label TW ที่ถูกต้อง': 'Correct Label TW',
+  'ยิงเลขถัดไปเพื่อเริ่มชุดใหม่': 'Scan the next number to start a new set',
   // Google Sheet connector (sheet.js) / import waiting screen
   'Import ผ่าน Google Sheet (Connector)': 'Import via Google Sheet (Connector)',
   'สั่งโดย {email}': 'started by {email}',
@@ -309,6 +319,10 @@ const EN = {
 // Messages composed in code or stored in the database: translated piece by piece (applied in order, all matches).
 const FRAG = [
   // checker (also kept in check_logs.detail)
+  [/^ไม่พบเลข (.+?)( ในวันที่ [\d/]+| ในระบบ) \(ไม่ใช่ Box No\. หรือ Waybill No\.\)/, (_m, q, where) => `${q} not found${where === ' ในระบบ' ? '' : where} (not a Box No. or Waybill No.)`],
+  [/^Waybill (.+) อยู่ในกล่อง (.+) ถูกต้อง \(Label No\. ตรง\)$/, 'Correct: Waybill $1 is in box $2 (Label No. matches)'],
+  [/^ไม่ตรง: Label No\. (.+) ไม่ตรงกับ Box (.+)$/, 'Mismatch: Label No. $1 does not match Box $2'],
+  [/^ไม่ตรง: Waybill (.+) อยู่ในกล่อง (.+) ไม่ใช่ (.+) · Label No\. (.+) ไม่ตรงกับ Box (.+)$/, 'Mismatch: Waybill $1 is in box $2, not $3 · Label No. $4 does not match Box $5'],
   [/ \(Waybill นี้อยู่ในวันที่ ([\d/]+)\)/g, ' (this Waybill is on $1)'],
   [/ \(Box นี้อยู่ในวันที่ ([\d/]+)\)/g, ' (this Box is on $1)'],
   [/ไม่พบทั้ง Waybill No\. และ Box No\./g, 'Neither the Waybill No. nor the Box No. was found'],
