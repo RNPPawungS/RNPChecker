@@ -76,18 +76,21 @@
   </table></div>
 
   <form method="post" action="/maintenance/logs" id="keepf" class="keepf">
-    <fieldset>
-      <legend><%= t('เก็บ log ย้อนหลัง') %></legend>
-      <div class="keeps">
-        <% keeps.forEach(k => { %><label class="keep<%= keep === k.k ? ' on' : '' %>"><input type="radio" name="keep" value="<%= k.k %>" <%= keep === k.k ? 'checked' : '' %>><span><b><%= t(k.label) %></b><small data-older="<%= older[k.k] %>"><%= t('เกิน {n} รายการ', { n: n(older[k.k]) }) %></small></span></label><% }) %>
-        <label class="keep<%= keep === 'off' ? ' on' : '' %>"><input type="radio" name="keep" value="off" <%= keep === 'off' ? 'checked' : '' %>><span><b><%= t('ไม่ลบอัตโนมัติ') %></b><small><%= t('เก็บทั้งหมด') %></small></span></label>
-      </div>
-    </fieldset>
+    <label class="keepsel"><span><%= t('เก็บ log ย้อนหลัง') %></span>
+      <select name="keep" id="keepsel" <%= canEdit ? '' : 'disabled' %>>
+        <% keeps.forEach(k => { %><option value="<%= k.k %>" data-older="<%= older[k.k] %>" <%= keep === k.k ? 'selected' : '' %>><%= t(k.label) %> · <%= t('เกิน {n} รายการ', { n: n(older[k.k]) }) %></option><% }) %>
+        <option value="off" data-older="0" <%= keep === 'off' ? 'selected' : '' %>><%= t('ไม่ลบอัตโนมัติ (เก็บทั้งหมด)') %></option>
+      </select>
+    </label>
     <p class="muted sm" id="keepnote"></p>
+    <% if (canEdit) { %>
     <div class="row">
       <button class="btn ghost" name="action" value="save"><%= t('บันทึก') %></button>
       <button class="btn danger" name="action" value="purge" id="purgebtn"><%- icon('trash') %><span></span></button>
     </div>
+    <% } else { %>
+    <p class="lockmsg sm"><%- icon('alert') %><span><%= t('อ่านอย่างเดียว: เฉพาะ {email} เท่านั้นที่แก้ไขการตั้งค่านี้และ Purge ได้', { email: owners.join(', ') }) %></span></p>
+    <% } %>
     <p class="muted sm"><%= t('เมื่อเลือกระยะเวลาแล้วกดบันทึก ระบบจะลบ log ที่เก่ากว่านั้นอัตโนมัติทุก 6 ชั่วโมง ปุ่ม Purge ลบทันที (บันทึกระยะเวลาที่เลือกด้วย)') %></p>
     <% if (lastPurge) { const m = lastPurge.meta || {}; %>
     <p class="sm"><%= t('Purge ล่าสุด') %>: <%= dmy(lastPurge.created_at) %> · <%= lastPurge.email || t('ระบบ (อัตโนมัติ)') %> · <%= t('ลบ {n} รายการ', { n: n(Number(m.activity_logs || 0) + Number(m.check_logs || 0)) }) %></p>
@@ -96,26 +99,24 @@
 </div>
 <script>
 (function () {
-  var f = document.getElementById('keepf'), btn = document.getElementById('purgebtn'), note = document.getElementById('keepnote');
+  var sel = document.getElementById('keepsel'), btn = document.getElementById('purgebtn'), note = document.getElementById('keepnote');
   var L = <%- JSON.stringify({
     purge: t('Purge log ที่เก่ากว่า {p}'), none: t('เลือกระยะเวลาก่อน Purge'), off: t('ไม่ลบ log อัตโนมัติ เก็บไว้ทั้งหมด'),
     note: t('จะเก็บ log ย้อนหลัง {p} มี log ที่เก่ากว่านี้ {n} รายการ'),
     confirm: t('ลบ log ที่เก่ากว่า {p} ทั้งหมด {n} รายการ ?\nลบแล้วกู้คืนไม่ได้'),
   }).replace(/</g, '\\u003c') %>;
   var LBL = <%- JSON.stringify(Object.fromEntries(keeps.map(k => [k.k, t(k.label)]))).replace(/</g, '\\u003c') %>;
-  function cur() { var r = f.querySelector('input[name=keep]:checked'); return r ? r.value : 'off'; }
-  function count(k) { var s = f.querySelector('input[value="' + k + '"] ~ span small[data-older]'); return s ? Number(s.getAttribute('data-older')) : 0; }
+  function count() { return Number(sel.options[sel.selectedIndex].getAttribute('data-older')) || 0; }
   function draw() {
-    var k = cur(), off = k === 'off';
-    f.querySelectorAll('.keep').forEach(function (l) { l.classList.toggle('on', l.querySelector('input').checked); });
+    var k = sel.value, off = k === 'off';
+    note.textContent = off ? L.off : L.note.replace('{p}', LBL[k]).replace('{n}', count().toLocaleString());
+    if (!btn) return;
     btn.querySelector('span').textContent = off ? L.none : L.purge.replace('{p}', LBL[k]);
     btn.disabled = off;
-    note.textContent = off ? L.off : L.note.replace('{p}', LBL[k]).replace('{n}', count(k).toLocaleString());
   }
-  f.addEventListener('change', draw);
-  f.addEventListener('submit', function (e) {
-    var k = cur();
-    if (e.submitter === btn && !confirm(L.confirm.replace('{p}', LBL[k]).replace('{n}', count(k).toLocaleString()))) e.preventDefault();
+  sel.addEventListener('change', draw);
+  document.getElementById('keepf').addEventListener('submit', function (e) {
+    if (btn && e.submitter === btn && !confirm(L.confirm.replace('{p}', LBL[sel.value]).replace('{n}', count().toLocaleString()))) e.preventDefault();
   });
   draw();
 })();

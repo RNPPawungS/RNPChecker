@@ -332,6 +332,9 @@ const EN = {
   'กำลัง Import': 'Importing',
   'ตรวจ Sheet ตอนนี้': 'Check the sheet now',
   // maintenance (admin) / activity for everyone
+  'เฉพาะ {email} เท่านั้นที่แก้ไขการตั้งค่านี้ได้': "Only {email} can change this setting",
+  'ไม่ลบอัตโนมัติ (เก็บทั้งหมด)': "No auto delete (keep all)",
+  'อ่านอย่างเดียว: เฉพาะ {email} เท่านั้นที่แก้ไขการตั้งค่านี้และ Purge ได้': "Read only: only {email} can change this setting and purge logs",
   'การใช้งานของผู้ใช้ทุกคน: ใครทำอะไรในระบบ เมื่อไร (ผู้ดูแลระบบ)': "Activity of all users: who did what in the system, and when (admins)",
   'การใช้งานของผู้ใช้ทุกคน: ใครทำอะไรในระบบ เมื่อไร': "Activity of all users: who did what, and when",
   'การใช้งานของคุณ: ทำอะไรในระบบ เมื่อไร': "Your activity: what you did in the system, and when",

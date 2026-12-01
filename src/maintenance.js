@@ -13,6 +13,10 @@ const KEEP = {
   '3m': ['3 เดือน', 'INTERVAL 3 MONTH'],
 };
 const LOGS = [['activity_logs', 'ประวัติการใช้งานบนเว็บ'], ['check_logs', 'ประวัติการตรวจ (Checker)']];
+// only these people may change "Auto keep log" or purge; every other admin sees the page read only
+// (.env LOG_SETTINGS_EMAILS=a@x,b@y to change)
+const OWNERS = (process.env.LOG_SETTINGS_EMAILS || 'pawung.s@rnpexpress.co.th').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const canEdit = (user) => !!user && OWNERS.includes(String(user.email || '').toLowerCase());
 const AUTO_EVERY = 6 * 3600 * 1000;
 const BATCH = 5000; // rows per DELETE, so a big purge never locks the tables for long
 
@@ -126,6 +130,7 @@ module.exports = function maintenance(app, { db, auth, admin, flash, log }) {
       res.render('maintenance', {
         disks, mem: memory(), tables, dbName, version, dbSize, logs, keep, lastPurge,
         keeps: Object.entries(KEEP).map(([k, [label]]) => ({ k, label })),
+        canEdit: canEdit(req.user), owners: OWNERS,
         node: process.version, host: os.hostname(), now: new Date(),
       });
     } catch (e) { next(e); }
@@ -134,6 +139,10 @@ module.exports = function maintenance(app, { db, auth, admin, flash, log }) {
   // save the period ("auto keep log"); with action=purge also delete the older logs now
   app.post('/maintenance/logs', auth, admin, async (req, res, next) => {
     try {
+      if (!canEdit(req.user)) {
+        flash(req, 'error', req.t('เฉพาะ {email} เท่านั้นที่แก้ไขการตั้งค่านี้ได้', { email: OWNERS.join(', ') }));
+        return res.redirect('/maintenance');
+      }
       const keep = KEEP[req.body.keep] ? req.body.keep : 'off';
       const old = await getKeep();
       if (keep !== old) {
