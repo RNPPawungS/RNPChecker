@@ -15,7 +15,8 @@
   <a class="card tile" href="/data"><span class="ic"><%- icon('data') %></span><div><b><%= t('จัดการข้อมูล') %></b><span><%= t('ดู ค้นหา แก้ไข ลบ Import และส่งออก Box No. / Waybill No. / Operation Date') %></span></div><%- go %></a>
   <a class="card tile" href="/checker"><span class="ic"><%- icon('check') %></span><div><b>Checker</b><span><%= t('Ref Check หาเลขอ้างอิง และ Cross Ref Check ตรวจคู่ Waybill / Box') %></span></div><%- go %></a>
   <a class="card tile" href="/app/pair"><span class="ic"><%- icon('phone') %></span><div><b><%= t('แอป Android (Checker)') %></b><span><%= t('ดาวน์โหลดแอปสำหรับเครื่อง handheld และสแกน QR เพื่อเข้าสู่ระบบ') %></span></div><%- go %></a>
-  <% if (user.role==='admin') { %><a class="card tile" href="/users"><span class="ic"><%- icon('users') %></span><div><b><%= t('ผู้ใช้งาน') %></b><span><%= t('อนุมัติและกำหนดสิทธิ์ผู้ใช้') %></span></div><%- go %></a>
-  <a class="card tile" href="/activity"><span class="ic"><%- icon('history') %></span><div><b><%= t('ประวัติการใช้งาน') %></b><span><%= t('ใครทำอะไรในระบบ เมื่อไร') %></span></div><%- go %></a><% } %>
+  <% if (user.role==='admin') { %><a class="card tile" href="/users"><span class="ic"><%- icon('users') %></span><div><b><%= t('ผู้ใช้งาน') %></b><span><%= t('อนุมัติและกำหนดสิทธิ์ผู้ใช้') %></span></div><%- go %></a><% } %>
+  <a class="card tile" href="/activity"><span class="ic"><%- icon('history') %></span><div><b><%= t('ประวัติการใช้งาน') %></b><span><%= user.role==='admin' ? t('การใช้งานของผู้ใช้ทุกคน: ใครทำอะไรในระบบ เมื่อไร') : t('การใช้งานของคุณ: ทำอะไรในระบบ เมื่อไร') %></span></div><%- go %></a>
+  <% if (user.role==='admin') { %><a class="card tile" href="/maintenance"><span class="ic"><%- icon('server') %></span><div><b>Maintenance</b><span><%= t('พื้นที่ดิสก์ หน่วยความจำ ขนาดฐานข้อมูล และการเก็บ log') %></span></div><%- go %></a><% } %>
 </div>
 <%- include('_foot') %>

@@ -237,6 +237,7 @@ app.get('/api/live/status', auth, (req, res) => res.set('Cache-Control', 'no-sto
 require('./imports')(app, { db, auth, upload, log, flash, sheet });
 checker(app, { db, auth });
 appAuth.routes(app, { db, auth, log });
+require('./maintenance')(app, { db, auth, admin, flash, log }); // admin menu "Maintenance" (/maintenance)
 
 // ---------- users (admin) ----------
 app.get('/users', auth, admin, async (req, res) => {
