@@ -31,6 +31,8 @@ const KEEP = { off: 'เก็บทั้งหมด', '7d': '7 วัน', '1
 const PER_PAGE = 100; // newest first, 100 rows a page
 
 module.exports = function activity(app, { db, auth, admin, dmy }) {
+  /** dd/mm/yyyy hh:mm:ss.ss (rows from before migration 008 have no fraction: .00) */
+  const stamp = (v) => { const s = dmy(v); return /\d{2}:\d{2}:\d{2}$/.test(s) ? s + '.00' : s.replace(/(\.\d{2})\d*$/, '$1'); };
   /** Records an action. user defaults to req.user (pass it when there is no session yet, e.g. the app token). Never throws. */
   const log = (req, action, meta, ref, user = req.user) =>
     db.query('INSERT INTO activity_logs (user_id, email, action, meta, ref, ip) VALUES (?,?,?,?,?,?)',
@@ -179,7 +181,7 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
     res.render('activity', {
       isAdmin, sel, chips, groups, total, page, pages, perPage: PER_PAGE, users,
       pageUrl: (n) => { const base = url(null); return n === 1 ? base : base + (base.includes('?') ? '&' : '?') + 'page=' + n; },
-      rows: rows.map((r) => ({ ...r, when: dmy(r.created_at), group: (ACTIONS[r.action] || ['other'])[0], label: (ACTIONS[r.action] || [, r.action])[1], text: describe(r, req.t) })),
+      rows: rows.map((r) => ({ ...r, when: stamp(r.created_at), group: (ACTIONS[r.action] || ['other'])[0], label: (ACTIONS[r.action] || [, r.action])[1], text: describe(r, req.t) })),
     });
   });
 

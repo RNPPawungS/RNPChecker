@@ -33,6 +33,9 @@ migrate_col() { # $1 = table, $2 = column that the migration adds, $3 = file
 }
 migrate_col users deleted_at migrate-004-users.sql
 migrate_col check_logs input3 migrate-006-cross-points.sql
+# 008: log times to 1/100 s (applied when activity_logs.created_at has no fraction yet)
+if [ "$(mysql -N packing -e "SELECT DATETIME_PRECISION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='packing' AND TABLE_NAME='activity_logs' AND COLUMN_NAME='created_at'")" = "0" ]; then
+  mysql packing < "$APP/sql/migrate-008-log-time-ms.sql" && echo "migrate-008-log-time-ms.sql applied"; else echo "migrate-008-log-time-ms.sql already applied"; fi
 
 chown -R packing:packing "$APP"
 systemctl restart packing
