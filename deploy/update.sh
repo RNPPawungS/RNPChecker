@@ -36,6 +36,9 @@ migrate_col check_logs input3 migrate-006-cross-points.sql
 # 008: log times to 1/100 s (applied when activity_logs.created_at has no fraction yet)
 if [ "$(mysql -N packing -e "SELECT DATETIME_PRECISION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='packing' AND TABLE_NAME='activity_logs' AND COLUMN_NAME='created_at'")" = "0" ]; then
   mysql packing < "$APP/sql/migrate-008-log-time-ms.sql" && echo "migrate-008-log-time-ms.sql applied"; else echo "migrate-008-log-time-ms.sql already applied"; fi
+# 009: index for the data page sorted by last update (applied when packings has no idx_updated yet)
+if [ "$(mysql -N packing -e "SHOW INDEX FROM packings WHERE Key_name='idx_updated'")" = "" ]; then
+  mysql packing < "$APP/sql/migrate-009-packings-updated-index.sql" && echo "migrate-009-packings-updated-index.sql applied"; else echo "migrate-009-packings-updated-index.sql already applied"; fi
 
 chown -R packing:packing "$APP"
 systemctl restart packing

@@ -152,12 +152,13 @@ function filters(q) {
 }
 
 app.get('/data', auth, async (req, res) => {
+  // newest change on top: updated_at moves on every add, edit and import that changes a row (idx_updated, migrate-009)
   const per = 50;
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const f = filters(req.query);
   const [[{ total }]] = await db.query(`SELECT COUNT(*) total FROM packings ${f.sql}`, f.args);
   const [rows] = await db.query(`SELECT p.*, u.email updated_email FROM packings p LEFT JOIN users u ON u.id=COALESCE(p.updated_by,p.created_by)
-    ${f.sql.replace(/(box_no|waybill_no|operation_date)/g, 'p.$1')} ORDER BY p.operation_date DESC, p.box_no, p.waybill_no LIMIT ? OFFSET ?`,
+    ${f.sql.replace(/(box_no|waybill_no|operation_date)/g, 'p.$1')} ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`,
     [...f.args, per, (page - 1) * per]);
   const all = f.sql ? (await db.query('SELECT COUNT(*) n FROM packings'))[0][0].n : total; // for the "export everything?" warning
   res.render('data', { rows, total, all, page, pages: Math.max(1, Math.ceil(total / per)), q: req.query });
