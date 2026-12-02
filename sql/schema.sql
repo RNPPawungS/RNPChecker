@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS packings (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_box (box_no),
   INDEX idx_date (operation_date),
+  INDEX idx_updated (updated_at, id),
   FOREIGN KEY (upload_id) REFERENCES uploads(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
