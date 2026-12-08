@@ -6,7 +6,7 @@
 //   flag_upload                    the connector writes the result here: "true" = saved, "false" = could not be imported
 //   remark     (optional column)   on a "false" row the connector writes why it could not be imported
 //                                  ("Import ไม่ได้: ไม่มี AWB"); text already in the cell is kept after " | ".
-//                                  When the row later gets "true", that reason is taken out again.
+//                                  When the row later gets "true", a remark holding such a reason is emptied.
 //
 // Every SHEET_POLL_SECONDS (default 60) the server reads the tab. Only rows whose flag_upload is empty (neither true nor false)
 // are checked: when there are any, they are imported as one import (history: "Import ผ่าน Google Sheet", user
@@ -42,6 +42,8 @@ const ownRemark = (v) => {
 /** The reason in the sheet's own column names (the import messages use the names of the upload file). */
 const sheetReason = (msg) => String(msg || '').replace(/Box No\./g, 'CTN NO.').replace(/Waybill No\./g, 'AWB').replace(/Operation Date/g, 'DATE');
 /** remark for a "false" row: the reason, then what was already there. */
+/** A remark that holds a reason the connector writes ("Import ไม่ได้: ..."), also when typed or pasted by hand (quotes / backticks around it). */
+const isReason = (v) => /Import\s*ไม่ได้\s*:/.test(text(v));
 const withReason = (old, reason) => { const own = ownRemark(old); return (MARK + sheetReason(reason) + (own ? SEP + own : '')).slice(0, 1000); };
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z]/g, '');
 const letter = (i) => { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
@@ -209,7 +211,7 @@ module.exports = function sheetConnector({ db, log }) {
           if (current.remarkCol) {
             for (const r of list.filter(same)) {
               const old = at.get(r.line).remark;
-              const value = v === 'false' ? withReason(old, reasons.get(r.key) || 'ข้อมูลไม่ถูกต้อง') : ownRemark(old);
+              const value = v === 'false' ? withReason(old, reasons.get(r.key) || 'ข้อมูลไม่ถูกต้อง') : (isReason(old) ? '' : old);
               if (value !== old) remarks.push({ line: r.line, value });
             }
           }
@@ -323,3 +325,4 @@ module.exports.readSheet = readSheet;
 module.exports.letter = letter;
 module.exports.withReason = withReason;
 module.exports.ownRemark = ownRemark;
+module.exports.isReason = isReason;
