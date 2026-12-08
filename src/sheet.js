@@ -4,6 +4,9 @@
 //   CTN NO.    -> Box No.          (cleaned like a scan: barcode.js)
 //   AWB        -> Waybill No.      (cleaned like a scan: barcode.js)
 //   flag_upload                    the connector writes the result here: "true" = saved, "false" = could not be imported
+//   remark     (optional column)   on a "false" row the connector writes why it could not be imported
+//                                  ("Import ไม่ได้: ไม่มี AWB"); text already in the cell is kept after " | ".
+//                                  When the row later gets "true", that reason is taken out again.
 //
 // Every SHEET_POLL_SECONDS (default 60) the server reads the tab. Only rows whose flag_upload is empty (neither true nor false)
 // are checked: when there are any, they are imported as one import (history: "Import ผ่าน Google Sheet", user
@@ -25,6 +28,21 @@ const CONNECTOR_EMAIL = 'google-sheet@connector';
 const CONNECTOR_NAME = 'Google Sheet Connector';
 const COLS = { date: ['date', 'operationdate'], box: ['ctnno', 'boxno'], waybill: ['awb', 'waybillno'], flag: ['flagupload'] };
 const HEADERS = 'DATE, CTN NO., AWB, flag_upload';
+const REMARK_NAMES = ['remark', 'remarks', 'หมายเหตุ'];
+/** Start of the reason the connector writes into remark: to find (and take out) its own text again. */
+const MARK = 'Import ไม่ได้: ';
+const SEP = ' | ';
+/** remark without the connector's reason (the text someone typed there). */
+const ownRemark = (v) => {
+  const s = text(v);
+  if (!s.startsWith(MARK)) return s;
+  const i = s.indexOf(SEP);
+  return i < 0 ? '' : s.slice(i + SEP.length).trim();
+};
+/** The reason in the sheet's own column names (the import messages use the names of the upload file). */
+const sheetReason = (msg) => String(msg || '').replace(/Box No\./g, 'CTN NO.').replace(/Waybill No\./g, 'AWB').replace(/Operation Date/g, 'DATE');
+/** remark for a "false" row: the reason, then what was already there. */
+const withReason = (old, reason) => { const own = ownRemark(old); return (MARK + sheetReason(reason) + (own ? SEP + own : '')).slice(0, 1000); };
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z]/g, '');
 const letter = (i) => { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
 const text = (v) => (v == null ? '' : String(v).trim());
@@ -98,17 +116,21 @@ async function readSheet(cfg) {
   if (Object.values(col).some((i) => i < 0)) {
     throw new Error(`หัวคอลัมน์ใน sheet "${cfg.tab}" ไม่ครบ ต้องมี: ${HEADERS}`);
   }
+  const remark = (values[0] || []).findIndex((h) => REMARK_NAMES.includes(text(h).toLowerCase()) || REMARK_NAMES.includes(norm(h)));
   const rows = [];
   for (let i = cfg.startRow - 1; i < values.length; i++) {
     const v = values[i] || [];
-    const r = { line: i + 1, date: v[col.date], box: text(v[col.box]), waybill: text(v[col.waybill]), flagged: isDone(v[col.flag]) };
+    const r = { line: i + 1, date: v[col.date], box: text(v[col.box]), waybill: text(v[col.waybill]), flagged: isDone(v[col.flag]), remark: remark < 0 ? '' : text(v[remark]) };
     if (text(r.date) || r.box || r.waybill) rows.push(r);
   }
-  return { rows, flagCol: letter(col.flag) };
+  return { rows, flagCol: letter(col.flag), remarkCol: remark < 0 ? null : letter(remark) };
 }
 
-/** Writes value ("true" / "false") to flag_upload of these lines (contiguous lines go in one range). */
-async function writeFlags(cfg, flagCol, lines, value = 'true') {
+/**
+ * Writes value ("true" / "false") to flag_upload of these lines (contiguous lines go in one range).
+ * remarks (optional): [{ line, value }] written to remarkCol in the same request, so a row never gets its flag without its remark.
+ */
+async function writeFlags(cfg, flagCol, lines, value = 'true', { remarkCol = null, remarks = [] } = {}) {
   if (!lines.length) return 0;
   const sorted = [...new Set(lines)].sort((a, b) => a - b);
   const data = [];
@@ -118,6 +140,7 @@ async function writeFlags(cfg, flagCol, lines, value = 'true') {
     data.push({ range: range(cfg, `${flagCol}${sorted[i]}:${flagCol}${sorted[j]}`), values: sorted.slice(i, j + 1).map(() => [value]) });
     i = j + 1;
   }
+  if (remarkCol) for (const r of remarks) data.push({ range: range(cfg, `${remarkCol}${r.line}`), values: [[r.value]] });
   for (let i = 0; i < data.length; i += 500) {
     await api(cfg, '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: data.slice(i, i + 500) }) });
   }
@@ -136,6 +159,7 @@ module.exports = function sheetConnector({ db, log }) {
   // rows imported whose flag could not be written yet (e.g. the sheet is shared as Viewer): key -> "true" / "false".
   // They are not imported again, only the flag is retried.
   const unflagged = new Map();
+  const reasons = new Map();     // key -> why a "false" row could not be imported (written to remark with the flag)
   let lastLoggedError = null;
   let timer = null;
 
@@ -179,9 +203,19 @@ module.exports = function sheetConnector({ db, log }) {
         const n = { true: 0, false: 0 };
         for (const v of ['true', 'false']) {
           const list = rows.filter((r) => unflagged.get(r.key) === v);
+          const lines = list.filter(same).map((r) => r.line);
+          // "false": the reason goes into remark; "true": a reason left from an earlier "false" is taken out
+          const remarks = [];
+          if (current.remarkCol) {
+            for (const r of list.filter(same)) {
+              const old = at.get(r.line).remark;
+              const value = v === 'false' ? withReason(old, reasons.get(r.key) || 'ข้อมูลไม่ถูกต้อง') : ownRemark(old);
+              if (value !== old) remarks.push({ line: r.line, value });
+            }
+          }
           try {
-            n[v] = await writeFlags(cfg, current.flagCol, list.filter(same).map((r) => r.line), v);
-            list.forEach((r) => unflagged.delete(r.key));
+            n[v] = await writeFlags(cfg, current.flagCol, lines, v, { remarkCol: current.remarkCol, remarks });
+            list.forEach((r) => { unflagged.delete(r.key); reasons.delete(r.key); });
           } catch (e) { flagError = e.message; }
         }
         return n;
@@ -197,8 +231,11 @@ module.exports = function sheetConnector({ db, log }) {
         await logAs({ sheet: cfg.tab, failed: 1, msg: res.failed.slice(0, 200), by }, `/upload/${res.uploadId}`);
         return res;
       }
-      for (const r of take) unflagged.set(r.key, r.status === 'error' ? 'false' : 'true');
-      if (unflagged.size > 50000) [...unflagged.keys()].slice(0, unflagged.size - 50000).forEach((k) => unflagged.delete(k));
+      for (const r of take) {
+        unflagged.set(r.key, r.status === 'error' ? 'false' : 'true');
+        if (r.status === 'error') reasons.set(r.key, r.message || r.errors.join(', '));
+      }
+      if (unflagged.size > 50000) [...unflagged.keys()].slice(0, unflagged.size - 50000).forEach((k) => { unflagged.delete(k); reasons.delete(k); });
 
       let n = { true: 0, false: 0 };
       try { n = await flag(take, await readSheet(cfg)); } catch (e) { flagError = e.message; }
@@ -284,3 +321,5 @@ module.exports.CONNECTOR_EMAIL = CONNECTOR_EMAIL;
 module.exports.writeFlags = writeFlags;
 module.exports.readSheet = readSheet;
 module.exports.letter = letter;
+module.exports.withReason = withReason;
+module.exports.ownRemark = ownRemark;
