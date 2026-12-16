@@ -3,14 +3,22 @@ const express = require('express');
 
 // Scanned numbers are cleaned by barcode.js (Thai keyboard layout, *, ^, Codabar letters, AIM IDs, control characters)
 const { forms, best } = require('./barcode');
+const { checkTime } = require('./sheet');
 
 function dmy(v) {
   const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/);
   return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ' ' + m[4] : ''}` : (v ?? '');
 }
 
-module.exports = function registerChecker(app, { db, auth }) {
+module.exports = function registerChecker(app, { db, auth, sheet = null }) {
   const json = express.json({ limit: '10kb' });
+
+  // OK checks only (Ref Check found, Cross Ref Check match) go back to the Google Sheet (sheet.js recordCheck).
+  // check_time = YYYYMMDD_HHMMSS from the handheld (Android app); the server's time is used when it is missing or off.
+  const toSheet = (req, mode, waybills) => {
+    if (!sheet || !sheet.recordCheck) return;
+    try { sheet.recordCheck({ mode, waybills, at: checkTime(req.body.check_time) }); } catch (e) { console.error('check flags', e.message); }
+  };
 
   const log = (userId, mode, order, in1, in2, result, detail, in3 = null) =>
     db.query('INSERT INTO check_logs (user_id, mode, check_order, input1, input2, input3, result, detail) VALUES (?,?,?,?,?,?,?,?)',
@@ -89,6 +97,8 @@ module.exports = function registerChecker(app, { db, auth }) {
           + await otherDate(type !== 'box' ? qs : null, type !== 'waybill' ? qs : null, day) };
     }
     out.date = day ? dmy(day) : null;
+    // found: the Waybill scanned, or every Waybill of the Box scanned
+    if (out.result === 'found') toSheet(req, 'ref', wb ? [wb.waybill_no] : box.map((r) => r.waybill_no));
     log(req.user.id, 'ref', null, out.input, null, out.result,
       (out.result === 'not_found' ? out.message : out.kind === 'waybill' ? `Waybill → Box ${out.box_no}` : `Box → ${out.count} Waybill`) + (day && out.result !== 'not_found' ? ` · ${dmy(day)}` : ''));
     if (out.message) out.message = req.t(out.message); // the log keeps Thai, the page gets its language
@@ -114,6 +124,7 @@ module.exports = function registerChecker(app, { db, auth }) {
     } else if (boxForms(boxes).some((b) => b.toLowerCase() === wb.box_no.toLowerCase())) {
       boxIn = wb.box_no;
       out = { result: 'match', message: `Waybill ${wb.waybill_no} อยู่ในกล่อง ${wb.box_no} ถูกต้อง` };
+      toSheet(req, 'cross', [wb.waybill_no]);
     } else {
       out = { result: 'mismatch', message: `ไม่ตรง: Waybill ${wb.waybill_no} อยู่ในกล่อง ${wb.box_no} ไม่ใช่ ${boxIn}`, expected_box: wb.box_no };
     }
@@ -182,6 +193,7 @@ module.exports = function registerChecker(app, { db, auth }) {
       if (norm(rec.box_no) !== norm(set.box)) mism.push({ field: 'box', scanned: set.box, expected: rec.box_no });
       if (points === 3 && !labelFits(set.label, rec.box_no)) mism.push({ field: 'label', scanned: set.label, expected: rec.box_no });
       out.result = mism.length ? 'mismatch' : 'match';
+      if (!mism.length) toSheet(req, 'cross', [rec.waybill_no]);
       out.message = mism.length
         ? 'ไม่ตรง: ' + mism.map((m) => (m.field === 'box' ? `Waybill ${rec.waybill_no} อยู่ในกล่อง ${rec.box_no} ไม่ใช่ ${set.box}` : `Label No. ${set.label} ไม่ตรงกับ Box ${rec.box_no}`)).join(' · ')
         : `Waybill ${rec.waybill_no} อยู่ในกล่อง ${rec.box_no} ถูกต้อง` + (points === 3 ? ' (Label No. ตรง)' : '');

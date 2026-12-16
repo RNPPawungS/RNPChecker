@@ -23,6 +23,7 @@ const fs = require('fs');
 const { buildRow } = require('./parse');
 const { saveImport } = require('./importcore');
 const lock = require('./lock');
+const barcode = require('./barcode');
 
 const CONNECTOR_EMAIL = 'google-sheet@connector';
 const CONNECTOR_NAME = 'Google Sheet Connector';
@@ -149,6 +150,98 @@ async function writeFlags(cfg, flagCol, lines, value = 'true', { remarkCol = nul
   return sorted.length;
 }
 
+// ---------- check flags (Checker -> sheet) ----------
+// After a Checker check that is OK, the row(s) of that Waybill No. (AWB) in the tab get:
+//   flag_check     "true"
+//   flag_ref       "true"   Ref Check (found)
+//   flag_cross     "true"   Cross Ref Check (match, 2 or 3 points)
+//   check_datetime YYYYMMDD_HHMMSS of the latest OK check (time of the handheld when it sends one, else of the server)
+// Only "true" is ever written to a flag column (valueInputOption RAW, so it stays the text "true"), and only the flag of the
+// mode that checked: a box checked in both modes keeps both flags, and check_datetime moves to the latest check.
+// Columns are found by their header in row 1; a missing header uses the default column (I / J / K / L) and the header is
+// written there, unless that cell already holds another header (then nothing is written and the error is shown).
+const CHECK_COLS = [
+  // key, header (normalised), header to write, default column index (0 = A)
+  ['check', 'flagcheck', 'flag_check', 8],
+  ['ref', 'flagref', 'flag_ref', 9],
+  ['cross', 'flagcross', 'flag_cross', 10],
+  ['at', 'checkdatetime', 'check_datetime', 11],
+];
+const CHECK_TZ = (process.env.CHECK_TZ || 'Asia/Bangkok').trim();
+const STAMP = /^\d{8}_\d{6}$/;
+/** YYYYMMDD_HHMMSS of d in the time zone tz. */
+function stamp(d = new Date(), tz = CHECK_TZ) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}${p.month}${p.day}_${p.hour}${p.minute}${p.second}`;
+}
+const stampMs = (s) => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(9, 11), +s.slice(11, 13), +s.slice(13, 15));
+/**
+ * The check time to write: the handheld's own time (YYYYMMDD_HHMMSS) when it is a real date within 24 hours of the
+ * server's clock, else the server's time.
+ */
+function checkTime(v, now = new Date()) {
+  const server = stamp(now);
+  const s = String(v ?? '').trim();
+  if (!STAMP.test(s)) return server;
+  const ms = stampMs(s);
+  if (Number.isNaN(ms) || stamp(new Date(ms), 'UTC') !== s) return server; // e.g. 20261332_250000
+  return Math.abs(ms - stampMs(server)) <= 24 * 3600 * 1000 ? s : server;
+}
+/** Column letter of each check column from the header row (raw values), and the header to write for missing ones. */
+function checkColumns(head, tab = 'DATA') {
+  const names = head.map(norm);
+  const out = {};
+  for (const [k, key, title, def] of CHECK_COLS) {
+    const i = names.indexOf(key);
+    if (i >= 0) { out[k] = { col: letter(i), header: null }; continue; }
+    if (text(head[def])) throw new Error(`คอลัมน์ ${letter(def)} ใน sheet "${tab}" มีหัวคอลัมน์ "${text(head[def])}" อยู่แล้ว กรุณาเพิ่มหัวคอลัมน์ ${title}`);
+    out[k] = { col: letter(def), header: title };
+  }
+  return out;
+}
+
+/**
+ * Writes the check flags of these entries ([{ wb, ref, cross, at }]) to the rows of their AWB.
+ * Returns { rows: rows written, missing: entries whose AWB is not in the sheet (e.g. imported from a file) }.
+ */
+async function writeChecks(cfg, entries) {
+  if (!entries.length) return { rows: 0, missing: 0 };
+  const head = (await api(cfg, `/values/${encodeURIComponent(range(cfg, '1:1'))}?valueRenderOption=UNFORMATTED_VALUE`)).values?.[0] || [];
+  const awbIdx = head.map(norm).findIndex((h) => COLS.waybill.includes(h));
+  if (awbIdx < 0) throw new Error(`หัวคอลัมน์ใน sheet "${cfg.tab}" ไม่ครบ ต้องมี: AWB`);
+  const cols = checkColumns(head, cfg.tab);
+  const awb = letter(awbIdx);
+  const col = (await api(cfg, `/values/${encodeURIComponent(range(cfg, `${awb}2:${awb}`))}?majorDimension=COLUMNS&valueRenderOption=UNFORMATTED_VALUE`)).values?.[0] || [];
+  const lines = new Map(); // AWB (cleaned like the import, upper case) -> sheet lines
+  col.forEach((v, i) => {
+    const w = barcode.waybill(text(v), { layout: false }).toUpperCase();
+    if (!w) return;
+    if (!lines.has(w)) lines.set(w, []);
+    lines.get(w).push(i + 2);
+  });
+  const data = [];
+  const put = (c, line, v) => data.push({ range: range(cfg, `${c}${line}`), values: [[v]] });
+  let rows = 0; let missing = 0;
+  for (const e of entries) {
+    const ls = lines.get(String(e.wb).toUpperCase());
+    if (!ls) { missing++; continue; }
+    for (const l of ls) {
+      put(cols.check.col, l, 'true');
+      if (e.ref) put(cols.ref.col, l, 'true');
+      if (e.cross) put(cols.cross.col, l, 'true');
+      put(cols.at.col, l, e.at);
+      rows++;
+    }
+  }
+  if (rows) for (const c of Object.values(cols)) if (c.header) put(c.col, 1, c.header);
+  for (let i = 0; i < data.length; i += 500) {
+    await api(cfg, '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: data.slice(i, i + 500) }) });
+  }
+  return { rows, missing };
+}
+
 // ---------- connector ----------
 module.exports = function sheetConnector({ db, log }) {
   const cfg = config();
@@ -176,6 +269,58 @@ module.exports = function sheetConnector({ db, log }) {
     return user;
   }
   const logAs = async (meta, ref) => log({ ip: null }, 'import_sheet', meta, ref, await connectorUser());
+
+  // ---- check flags: OK checks wait here (per AWB) and are written in one batch a few seconds later ----
+  // A scan burst becomes one sheet read + one write (Sheets API quota). Lost on restart (in memory, like the import queue).
+  const checksOn = enabled && process.env.SHEET_CHECK_FLAGS !== 'false';
+  const checkEvery = Math.max(2, Number(process.env.SHEET_CHECK_FLUSH_SECONDS) || 5) * 1000;
+  const checks = new Map(); // AWB (upper case) -> { wb, ref, cross, at }
+  const cst = { enabled: checksOn, pending: 0, written: 0, missing: 0, lastAt: null, lastError: null };
+  let checkTimer = null; let checkBusy = false;
+  const merge = (k, e) => {
+    const cur = checks.get(k);
+    if (!cur) { checks.set(k, { ...e }); return; }
+    cur.ref = cur.ref || e.ref; cur.cross = cur.cross || e.cross;
+    if (e.at > cur.at) cur.at = e.at; // YYYYMMDD_HHMMSS sorts as text
+  };
+  const scheduleChecks = (ms) => {
+    if (checkTimer) return;
+    checkTimer = setTimeout(() => { checkTimer = null; flushChecks(); }, ms);
+    if (checkTimer.unref) checkTimer.unref();
+  };
+  /** An OK check: mode 'ref' | 'cross', waybills = Waybill No. checked, at = YYYYMMDD_HHMMSS (checkTime()). */
+  function recordCheck({ mode, waybills, at }) {
+    if (!checksOn || (mode !== 'ref' && mode !== 'cross')) return;
+    const when = STAMP.test(String(at || '')) ? at : stamp();
+    for (const wb of new Set((waybills || []).filter(Boolean).map(String))) {
+      merge(wb.toUpperCase(), { wb, ref: mode === 'ref', cross: mode === 'cross', at: when });
+    }
+    // a sheet that cannot be written for a long time: keep the newest 20000
+    if (checks.size > 20000) [...checks.keys()].slice(0, checks.size - 20000).forEach((k) => checks.delete(k));
+    cst.pending = checks.size;
+    if (checks.size) scheduleChecks(cst.lastError ? 30000 : checkEvery);
+  }
+  async function flushChecks() {
+    if (!checks.size) return null;
+    if (checkBusy) { scheduleChecks(checkEvery); return null; }
+    checkBusy = true;
+    const batch = new Map(checks); checks.clear();
+    try {
+      const r = await writeChecks(cfg, [...batch.values()]);
+      cst.written += r.rows; cst.missing += r.missing; cst.lastAt = new Date(); cst.lastError = null;
+      return r;
+    } catch (e) {
+      // back in the queue; a newer check of the same AWB keeps its flags and the later time
+      for (const [k, e0] of batch) merge(k, e0);
+      cst.lastError = e.message;
+      console.error('google sheet check flags', e.message);
+      return { error: e.message };
+    } finally {
+      checkBusy = false;
+      cst.pending = checks.size;
+      if (checks.size) scheduleChecks(cst.lastError ? 30000 : checkEvery);
+    }
+  }
 
   /** One check. manual = an admin pressed "ตรวจ Sheet ตอนนี้" (error rows get "false" at once). */
   async function check({ manual = false, by = null } = {}) {
@@ -274,6 +419,7 @@ module.exports = function sheetConnector({ db, log }) {
   const local = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${d.toTimeString().slice(0, 8)}` : null);
   const status = () => ({
     ...st, lastCheckAt: local(st.lastCheckAt), lastImport: st.lastImport && { ...st.lastImport, at: local(st.lastImport.at) }, lock: lock.state().busy?.who || null,
+    checks: { ...cst, lastAt: local(cst.lastAt) },
   });
 
   /**
@@ -306,6 +452,7 @@ module.exports = function sheetConnector({ db, log }) {
 
     app.post('/import/sheet', auth, admin, async (req, res) => {
       const r = await check({ manual: true, by: req.user.email });
+      await flushChecks(); // check flags waiting in the queue are written now too (errors show on the card)
       if (r.error) flash(req, 'error', req.t(r.error));
       else if (r.busy) flash(req, 'ok', req.t('กำลังตรวจ Google Sheet อยู่แล้ว'));
       else if (r.nothing) flash(req, 'ok', req.t('ไม่มีแถวใหม่ใน Google Sheet'));
@@ -316,7 +463,7 @@ module.exports = function sheetConnector({ db, log }) {
     });
   }
 
-  return { check, start, stop, status, live, routes, CONNECTOR_EMAIL };
+  return { check, start, stop, status, live, routes, recordCheck, flushChecks, CONNECTOR_EMAIL };
 };
 
 module.exports.CONNECTOR_EMAIL = CONNECTOR_EMAIL;
@@ -326,3 +473,7 @@ module.exports.letter = letter;
 module.exports.withReason = withReason;
 module.exports.ownRemark = ownRemark;
 module.exports.isReason = isReason;
+module.exports.writeChecks = writeChecks;
+module.exports.checkColumns = checkColumns;
+module.exports.checkTime = checkTime;
+module.exports.stamp = stamp;

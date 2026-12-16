@@ -331,6 +331,10 @@ const EN = {
   'Import ล่าสุด': 'Last import',
   'กำลัง Import': 'Importing',
   'ตรวจ Sheet ตอนนี้': 'Check the sheet now',
+  // Checker results written back to the sheet (flag_check / flag_ref / flag_cross / check_datetime)
+  'ผลเช็ค → Sheet: เขียนแล้ว {n} แถว · รอเขียน {p}': 'Check results → sheet: {n} rows written · {p} waiting',
+  'เขียนล่าสุด': 'last written',
+  'เขียนผลเช็คลง Sheet ไม่สำเร็จ: ': 'Writing check results to the sheet failed: ',
   // maintenance (admin) / activity for everyone
   'เฉพาะ {email} เท่านั้นที่แก้ไขการตั้งค่านี้ได้': "Only {email} can change this setting",
   'ไม่ลบอัตโนมัติ (เก็บทั้งหมด)': "No auto delete (keep all)",
@@ -428,6 +432,7 @@ const FRAG = [
   [/^เข้าถึง Google Sheet ไม่ได้ \((\d+)\): (.*) \(แชร์ Sheet ให้ (.+) เป็น Editor หรือยัง\?\)$/, 'Cannot open the Google Sheet ($1): $2 (is it shared with $3 as Editor?)'],
   [/^Google Sheet ตอบกลับผิดพลาด \((\d+)\): /, 'Google Sheet error ($1): '],
   [/^หัวคอลัมน์ใน sheet "(.*)" ไม่ครบ ต้องมี: /, 'Missing column headers in sheet "$1", required: '],
+  [/^คอลัมน์ ([A-Z]+) ใน sheet "(.*)" มีหัวคอลัมน์ "(.*)" อยู่แล้ว กรุณาเพิ่มหัวคอลัมน์ (\w+)$/, 'Column $1 of sheet "$2" already has the header "$3": please add a $4 column header'],
   [/^บันทึกไม่สำเร็จ ไม่มีข้อมูลใดถูกบันทึก: /, 'Saving failed, nothing was saved: '],
 ];
 

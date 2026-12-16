@@ -13,8 +13,10 @@
         <span><%= t('ตรวจล่าสุด') %>: <%= sheet.lastCheckAt ? dmy(sheet.lastCheckAt) : '–' %><% if (sheet.rows != null) { %> · <%= t('{n} แถวใน Sheet', { n: sheet.rows.toLocaleString() }) %><% } %></span>
         <% if (sheet.lastImport) { %><span><%= t('Import ล่าสุด') %>: <a href="/upload/<%= sheet.lastImport.uploadId %>">#<%= sheet.lastImport.uploadId %></a> <%= dmy(sheet.lastImport.at) %> · <%= t('{n} แถว', { n: sheet.lastImport.n.toLocaleString() }) %></span><% } %>
         <% if (sheet.running || sheet.lock === 'sheet') { %><span class="tag pending"><%= t('กำลัง Import') %></span><% } %>
+        <% if (sheet.checks && sheet.checks.enabled) { %><span><%= t('ผลเช็ค → Sheet: เขียนแล้ว {n} แถว · รอเขียน {p}', { n: sheet.checks.written.toLocaleString(), p: sheet.checks.pending.toLocaleString() }) %><% if (sheet.checks.lastAt) { %> · <%= t('เขียนล่าสุด') %> <%= dmy(sheet.checks.lastAt) %><% } %></span><% } %>
       </div>
       <% if (sheet.lastError) { %><div class="serr"><%- icon('alert') %> <%= t(sheet.lastError) %></div><% } %>
+      <% if (sheet.checks && sheet.checks.lastError) { %><div class="serr"><%- icon('alert') %> <%= t('เขียนผลเช็คลง Sheet ไม่สำเร็จ: ') %><%= t(sheet.checks.lastError) %></div><% } %>
     <% } %>
   </div>
   <% if (sheet.enabled && user.role === 'admin') { %>
