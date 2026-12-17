@@ -346,6 +346,8 @@ public class MainActivity extends Activity {
         // tabs
         LinearLayout tabs = hbox();
         tabs.setPadding(dp(8), dp(8), dp(8), 0);
+        // no baseline alignment: when one label wraps to 2 lines (large font) the other button must not be pushed down and cut off
+        tabs.setBaselineAligned(false);
         tabs.addView(tabButton("1. Ref Check", "ref"), new LinearLayout.LayoutParams(0, -1, 1));
         View gap = new View(this);
         tabs.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
