@@ -400,6 +400,7 @@ const EN = {
   'จะเก็บ log ย้อนหลัง {p} มี log ที่เก่ากว่านี้ {n} รายการ': "Keep logs for {p}. {n} entries are older than that",
   'ลบ log ที่เก่ากว่า {p} ทั้งหมด {n} รายการ ?\nลบแล้วกู้คืนไม่ได้': "Delete all {n} log entries older than {p}?\nThis cannot be undone.",
   // บันทึก Dimension / ชั่งน้ำหนัก
+  "ลบรูปใน Google Drive ไม่ได้: {boxes} (ตรวจสิทธิ์ของ service account ใน Shared Drive)": "Could not delete the photos in Google Drive: {boxes} (check the service account's access to the Shared Drive)",
   "3. บันทึก Dimension": "3. Record Dimension",
   "บันทึก Dimension": "Record Dimension",
   "บันทึกน้ำหนักและขนาดกล่อง พร้อมรูปเก็บใน Google Drive": "Record box weight and size, with a photo kept in Google Drive",
