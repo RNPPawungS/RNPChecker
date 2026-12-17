@@ -550,7 +550,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-2, -2);
             stp.topMargin = dp(2);
             c.addView(st, stp);
-            TextView val = text(v != null ? v : "—", 17, fg, true);
+            TextView val = fit(v != null ? v : "—", 17, 10, fg);
             val.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             val.setAlpha(v != null ? 1f : .5f);
             c.addView(val);
@@ -919,7 +919,7 @@ public class MainActivity extends Activity {
             hero.addView(text(heroLabel, 14, MUTED, true));
             for (String hv : heroValues) {
                 int len = hv.length();
-                TextView hvt = text(hv, len <= 10 ? 46 : len <= 13 ? 38 : len <= 17 ? 30 : 24, INK, true);
+                TextView hvt = fit(hv, len <= 10 ? 46 : len <= 13 ? 38 : len <= 17 ? 30 : 24, 14, INK);
                 hvt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
                 hvt.setLineSpacing(0, .9f);
                 hero.addView(hvt);
@@ -947,7 +947,7 @@ public class MainActivity extends Activity {
                 cell.setPadding(dp(8), dp(4), dp(8), dp(5));
                 cell.setBackground(round(hl ? Color.WHITE : 0x29FFFFFF, dp(8), 0));
                 cell.addView(text(x[0], 11, hl ? MUTED : 0xE6FFFFFF, false));
-                TextView val = text(x[1], big ? 20 : 16, hl ? INK : Color.WHITE, true);
+                TextView val = fit(x[1], big ? 20 : 16, 10, hl ? INK : Color.WHITE);
                 val.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
                 cell.addView(val);
                 cell.setMinimumHeight(dp(big ? 56 : 48));
@@ -1290,6 +1290,15 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.HORIZONTAL);
         return l;
+    }
+
+    /** A number on one line, shrunk to fit the width (FitText). */
+    private TextView fit(String s, int maxSp, int minSp, int color) {
+        FitText t = new FitText(this, maxSp, minSp);
+        t.setText(s);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
     }
 
     private TextView text(String s, int sp, int color, boolean bold) {
