@@ -7,6 +7,8 @@
 //   remark     (optional column)   on a "false" row the connector writes why it could not be imported
 //                                  ("Import ไม่ได้: ไม่มี AWB"); text already in the cell is kept after " | ".
 //                                  When the row later gets "true", a remark holding such a reason is emptied.
+//                                  CTN NO. / AWB with a space (" ") is imported without it, and the remark of the row
+//                                  gets "CTN NO. มีช่องว่าง (space)" / "AWB มีช่องว่าง (space)" (text already there is kept after " | ").
 //
 // Every SHEET_POLL_SECONDS (default 60) the server reads the tab. Only rows whose flag_upload is empty (neither true nor false)
 // are checked: when there are any, they are imported as one import (history: "Import ผ่าน Google Sheet", user
@@ -29,6 +31,7 @@ const CONNECTOR_EMAIL = 'google-sheet@connector';
 const CONNECTOR_NAME = 'Google Sheet Connector';
 const COLS = { date: ['date', 'operationdate'], box: ['ctnno', 'boxno'], waybill: ['awb', 'waybillno'], flag: ['flagupload'] };
 const HEADERS = 'DATE, CTN NO., AWB, flag_upload';
+const HAS_SPACE = /\s/; // also a leading / trailing space and a no-break space
 const REMARK_NAMES = ['remark', 'remarks', 'หมายเหตุ'];
 /** Start of the reason the connector writes into remark: to find (and take out) its own text again. */
 const MARK = 'Import ไม่ได้: ';
@@ -45,6 +48,18 @@ const sheetReason = (msg) => String(msg || '').replace(/Box No\./g, 'CTN NO.').r
 /** remark for a "false" row: the reason, then what was already there. */
 /** A remark that holds a reason the connector writes ("Import ไม่ได้: ..."), also when typed or pasted by hand (quotes / backticks around it). */
 const isReason = (v) => /Import\s*ไม่ได้\s*:/.test(text(v));
+/** The note written to remark when CTN NO. / AWB had a space (the number is imported without it), or ''. */
+const spaceNote = (r) => {
+  const cols = [r.boxSpace && 'CTN NO.', r.waybillSpace && 'AWB'].filter(Boolean);
+  return cols.length ? `${cols.join(' และ ')} มีช่องว่าง (space)` : '';
+};
+const SPACE_NOTE = /^(CTN NO\.|AWB)( และ AWB)? มีช่องว่าง \(space\)$/;
+/** remark for a "true" row: a reason left from an earlier "false" emptied (as before), the space note (if any) in front of the rest. */
+const okRemark = (old, note) => {
+  const own = isReason(old) ? '' : text(old);
+  const rest = own.split(SEP).filter((p) => !SPACE_NOTE.test(p.trim())).join(SEP).trim();
+  return ((note ? note + (rest ? SEP : '') : '') + rest).slice(0, 1000);
+};
 const withReason = (old, reason) => { const own = ownRemark(old); return (MARK + sheetReason(reason) + (own ? SEP + own : '')).slice(0, 1000); };
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z]/g, '');
 const letter = (i) => { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
@@ -123,7 +138,8 @@ async function readSheet(cfg) {
   const rows = [];
   for (let i = cfg.startRow - 1; i < values.length; i++) {
     const v = values[i] || [];
-    const r = { line: i + 1, date: v[col.date], box: text(v[col.box]), waybill: text(v[col.waybill]), flagged: isDone(v[col.flag]), remark: remark < 0 ? '' : text(v[remark]) };
+    const r = { line: i + 1, date: v[col.date], box: text(v[col.box]), waybill: text(v[col.waybill]), flagged: isDone(v[col.flag]), remark: remark < 0 ? '' : text(v[remark]),
+      boxSpace: HAS_SPACE.test(String(v[col.box] ?? '')), waybillSpace: HAS_SPACE.test(String(v[col.waybill] ?? '')) };
     if (text(r.date) || r.box || r.waybill) rows.push(r);
   }
   return { rows, flagCol: letter(col.flag), remarkCol: remark < 0 ? null : letter(remark) };
@@ -356,7 +372,7 @@ module.exports = function sheetConnector({ db, log }) {
           if (current.remarkCol) {
             for (const r of list.filter(same)) {
               const old = at.get(r.line).remark;
-              const value = v === 'false' ? withReason(old, reasons.get(r.key) || 'ข้อมูลไม่ถูกต้อง') : (isReason(old) ? '' : old);
+              const value = v === 'false' ? withReason(old, reasons.get(r.key) || 'ข้อมูลไม่ถูกต้อง') : okRemark(old, spaceNote(at.get(r.line)));
               if (value !== old) remarks.push({ line: r.line, value });
             }
           }
@@ -473,6 +489,8 @@ module.exports.letter = letter;
 module.exports.withReason = withReason;
 module.exports.ownRemark = ownRemark;
 module.exports.isReason = isReason;
+module.exports.okRemark = okRemark;
+module.exports.spaceNote = spaceNote;
 module.exports.writeChecks = writeChecks;
 module.exports.checkColumns = checkColumns;
 module.exports.checkTime = checkTime;

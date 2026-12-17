@@ -24,8 +24,9 @@ module.exports = function registerChecker(app, { db, auth, sheet = null }) {
     db.query('INSERT INTO check_logs (user_id, mode, check_order, input1, input2, input3, result, detail) VALUES (?,?,?,?,?,?,?,?)',
       [userId, mode, order, in1, in2, in3, result, detail ? String(detail).slice(0, 500) : null]).catch((e) => console.error('check log', e.message));
 
-  // day = 'YYYY-MM-DD' limits every lookup to that operation date (null = all dates)
-  const dayOf = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+  // The Checker searches every operation date (Box No. / Waybill No. are not reused across days). A date sent by an
+  // older app (Android 1.3.1 and earlier) is ignored. day = 'YYYY-MM-DD' would limit a lookup to that date.
+  const dayOf = () => null;
   const onDay = (day) => (day ? ' AND operation_date=?' : '');
   const args = (v, day) => (day ? [v, day] : [v]);
   // sub-boxes: a box is 5 digits, a sub-box adds "-n" (51000-1); a scanner may drop the dash (510001), so a box lookup

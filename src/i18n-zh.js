@@ -204,7 +204,7 @@ const ZH = {
   'ลบแถวตัวอย่างก่อนอัปโหลด': '匯入前請刪除範例列',
   'เสียงแจ้งผล': '提示音',
   'วันนี้': '今天',
-  'ค้นหาเฉพาะ Operation Date ที่เลือก · ยิงหรือพิมพ์เลข แล้วกด Enter · ใส่ Waybill No. จะได้ Box No. · ใส่ Box No. จะได้รายการ Waybill No. ในกล่อง': '僅搜尋所選的 Operation Date · 掃描或輸入號碼後按 Enter · 輸入 Waybill No. 可查到 Box No. · 輸入 Box No. 可列出箱內的 Waybill No.',
+  'ค้นหาทุก Operation Date · ยิงหรือพิมพ์เลข แล้วกด Enter · ใส่ Waybill No. จะได้ Box No. · ใส่ Box No. จะได้รายการ Waybill No. ในกล่อง': '搜尋所有 Operation Date · 掃描或輸入號碼後按 Enter · 輸入 Waybill No. 可查到 Box No. · 輸入 Box No. 可列出箱內的 Waybill No.',
   'Waybill No. หรือ Box No.': 'Waybill No. 或 Box No.',
   'ตรวจอัตโนมัติ': '自動判斷',
   'เป็น Waybill No.': 'Waybill No.',

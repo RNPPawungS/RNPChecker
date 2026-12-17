@@ -237,8 +237,8 @@ const EN = {
   // checker page
   'เสียงแจ้งผล': 'Sound',
   'วันนี้': 'Today',
-  'ค้นหาเฉพาะ Operation Date ที่เลือก · ยิงหรือพิมพ์เลข แล้วกด Enter · ใส่ Waybill No. จะได้ Box No. · ใส่ Box No. จะได้รายการ Waybill No. ในกล่อง':
-    'Searches only the selected Operation Date · Scan or type a number and press Enter · A Waybill No. gives its Box No. · A Box No. lists the Waybill Nos. in the box',
+  'ค้นหาทุก Operation Date · ยิงหรือพิมพ์เลข แล้วกด Enter · ใส่ Waybill No. จะได้ Box No. · ใส่ Box No. จะได้รายการ Waybill No. ในกล่อง':
+    'Searches every Operation Date · Scan or type a number and press Enter · A Waybill No. gives its Box No. · A Box No. lists the Waybill Nos. in the box',
   'Waybill No. หรือ Box No.': 'Waybill No. or Box No.',
   'ตรวจอัตโนมัติ': 'Auto detect',
   'เป็น Waybill No.': 'Waybill No.',
