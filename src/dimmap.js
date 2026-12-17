@@ -1,4 +1,4 @@
-// Manage Data › ชั่งน้ำหนัก › "Map ไฟล์น้ำหนัก" (the button after "ส่งออก Excel").
+// Manage Data › ชั่งน้ำหนัก › "Map ไฟล์ Dimension" (the button after "ส่งออก Excel").
 //
 // The user uploads an Excel file that lists boxes (a "Box No" column, e.g. 20261217-143552_WeightDimension.xlsx with
 // Code | Box No | Weight (kg) | Length (cm) | Width (cm) | Height (cm)). Each Box No is looked up in the dimensions table;

@@ -11,7 +11,7 @@
   <% if (Number(queue.error)) { %><form method="post" action="/data/dimension/retry" style="margin:0"><button class="btn ghost sm"><%= t('ลองใหม่ตอนนี้') %></button></form><% } %>
 </div>
 <% } %>
-<form class="card filters" method="get">
+<form class="card filters dimfilters" method="get">
   <input name="q" placeholder="<%= t('ค้นหา Box No') %>" value="<%= q.q||'' %>">
   <label><%= t('วันที่|from') %> <input class="dp" name="from" placeholder="dd/mm/yyyy" value="<%= q.from||'' %>" autocomplete="off"></label>
   <label><%= t('ถึง') %> <input class="dp" name="to" placeholder="dd/mm/yyyy" value="<%= q.to||'' %>" autocomplete="off"></label>
@@ -22,7 +22,7 @@
   <button class="btn"><%= t('ค้นหา') %></button>
   <a class="btn ghost" href="/data/dimension"><%= t('ล้าง') %></a>
   <button class="btn ghost" formaction="/data/dimension/export"><%- icon('sheet') %><%= t('ส่งออก Excel') %></button>
-  <button class="btn ghost" type="button" onclick="mapOpen()"><%- icon('upload') %><%= t('Map ไฟล์น้ำหนัก') %></button>
+  <button class="btn ghost" type="button" onclick="mapOpen()"><%- icon('upload') %><%= t('Map ไฟล์ Dimension') %></button>
 </form>
 <form method="post" action="/data/dimension/delete" id="del" onsubmit="return confirm(<%= t.js('ยืนยันการลบรายการที่เลือก? รูปใน Google Drive จะถูกลบด้วย') %>)"></form>
 <div class="card table">
@@ -59,7 +59,7 @@
   <div class="row"><button class="btn"><%= t('บันทึก') %></button><button type="button" class="btn ghost" onclick="dlg.close()"><%= t('ยกเลิก') %></button></div>
 </form></dialog>
 <dialog id="mapdlg" class="mapdlg"><div class="stack">
-  <h3><%- icon('upload') %> <%= t('Map ไฟล์น้ำหนัก') %></h3>
+  <h3><%- icon('upload') %> <%= t('Map ไฟล์ Dimension') %></h3>
   <p class="muted sm" style="margin:0"><%= t('เลือกไฟล์ Excel (.xlsx) ที่มีคอลัมน์ Box No ระบบจะเติม Weight, Length, Width, Height ของกล่องที่มีในระบบ และระบายสีเขียว แล้วให้ดาวน์โหลดไฟล์ _mapped') %></p>
   <form id="mapform" class="row" onsubmit="return mapRun(event)">
     <input type="file" name="file" id="mapfile" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required style="flex:1;min-width:0">
