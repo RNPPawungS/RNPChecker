@@ -9,6 +9,7 @@ const multer = require('multer');
 const ExcelJS = require('exceljs');
 const db = require('./db');
 const appAuth = require('./appauth');
+const drive = require('./drive'); // "Google Drive API Status" in the header (photos of บันทึก Dimension)
 const checker = require('./checker');
 const barcode = require('./barcode');
 const i18n = require('./i18n');
@@ -232,7 +233,7 @@ const sheet = require('./sheet')({ db, log });
 sheet.routes(app, { auth, admin, flash });
 function liveStatus(req) {
   const tr = (x) => ({ ...x, error: x.error ? req.t(x.error) : null });
-  return { sheet: tr(sheet.live()), android: tr(appStatus.live({ admin: req.user?.role === 'admin' })) };
+  return { sheet: tr(sheet.live()), android: tr(appStatus.live({ admin: req.user?.role === 'admin' })), drive: tr(drive.live()) };
 }
 app.get('/api/live/status', auth, (req, res) => res.set('Cache-Control', 'no-store').json(liveStatus(req)));
 require('./imports')(app, { db, auth, upload, log, flash, sheet });

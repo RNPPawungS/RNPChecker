@@ -38,6 +38,9 @@ module.exports = function dimension(app, { db, auth, log, dmy }) {
   async function pump() {
     if (!drive.enabled()) return later(60000);
     try {
+      const [[q]] = await db.query(`SELECT COALESCE(SUM(upload_status='pending'),0) AS pending, COALESCE(SUM(upload_status='error'),0) AS failed
+        FROM dimensions WHERE photo_file IS NOT NULL`);
+      drive.setQueue({ pending: Number(q.pending), failed: Number(q.failed), running: running.size }); // header status
       const free = PARALLEL - running.size;
       if (free > 0) {
         const [rows] = await db.query(`SELECT id, box_no, rev, photo_file, img_name, drive_file_id, upload_tries FROM dimensions
@@ -50,6 +53,7 @@ module.exports = function dimension(app, { db, auth, log, dmy }) {
   }
   async function send(r) {
     running.add(r.id);
+    drive.setQueue({ running: running.size });
     const file = path.join(DIR, r.photo_file);
     try {
       const buf = await fs.promises.readFile(file);
@@ -72,6 +76,7 @@ module.exports = function dimension(app, { db, auth, log, dmy }) {
       console.error('dimension upload', r.box_no, e.message);
     } finally {
       running.delete(r.id);
+      drive.setQueue({ running: running.size });
       later(200);
     }
   }
