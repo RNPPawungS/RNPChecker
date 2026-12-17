@@ -4,6 +4,11 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.graphics.Bitmap;
+import android.provider.MediaStore;
+import android.widget.ImageView;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -46,6 +51,7 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.lang.reflect.Method;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -102,6 +108,17 @@ public class MainActivity extends Activity {
     private boolean sDone;
     private final List<String[]> sMism = new ArrayList<>(); // {field, expected}
 
+    // 3. บันทึก Dimension: Box No -> Weight -> Length -> Width -> Height (Enter moves on) -> photo -> save; uploads run in DimQueue
+    static final int REQ_PHOTO = 41;
+    private DimQueue dimQ;
+    private EditText dBox, dW, dL, dWd, dH;
+    private EditText[] dF;
+    private ImageView dPv;
+    private TextView dPvHint, dFn, dMsg, dDup, dTitle;
+    private LinearLayout dList, toastBox;
+    private File dPhoto;
+    private JSONArray dToday = new JSONArray();
+
     private final BroadcastReceiver scanReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String v = Scan.fromIntent(i);
@@ -119,6 +136,8 @@ public class MainActivity extends Activity {
         vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
         scanNo = prefs.getInt("scanNo", 0);
         tab = prefs.getString("tab", "cross");
+        dimQ = new DimQueue(getFilesDir(), api);
+        dimQ.setListener(dimListener);
 
         root = new FrameLayout(this);
         setContentView(root);
@@ -146,7 +165,8 @@ public class MainActivity extends Activity {
         if (Scan.isHoneywell()) Scan.claimHoneywell(this, true);
         if (prefs.getBoolean("keepOn", true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (checkerShown) { refocus(); refreshLogs(0); }
+        if (checkerShown) { refocus(); refreshLogs(0); if (isDim()) refreshDimToday(); }
+        dimQ.kick(); // boxes saved earlier that are not in Google Drive yet go on uploading
     }
 
     @Override protected void onPause() {
@@ -211,7 +231,7 @@ public class MainActivity extends Activity {
             buzz(R_BAD);
             return;
         }
-        EditText t = activeField();
+        EditText t = isDim() ? dBox : activeField();
         t.setText(raw.replaceAll("[\\r\\n\\t]", "")); // a CR/LF suffix would make the field's text watcher submit a second time
         submit(t);
     }
@@ -353,7 +373,20 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
         cp.leftMargin = dp(8);
         tabs.addView(tabButton("2. Cross Ref Check", "cross"), cp);
+        LinearLayout.LayoutParams dp3 = new LinearLayout.LayoutParams(0, -1, 1.15f);
+        dp3.leftMargin = dp(8);
+        tabs.addView(tabButton("3. บันทึก Dimension", "dim"), dp3);
         page.addView(tabs);
+        toastBox = vbox();
+        refQ = c1 = null; slots = null; dF = null; resultBox = null; counts = null;
+        if (isDim()) {
+            buildDim(page);
+            root.addView(page);
+            root.addView(alertFrame, new FrameLayout.LayoutParams(-1, -1));
+            addToastBox();
+            refocus();
+            return;
+        }
 
         LinearLayout input = card();
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
@@ -406,6 +439,7 @@ public class MainActivity extends Activity {
 
         root.addView(page);
         root.addView(alertFrame, new FrameLayout.LayoutParams(-1, -1));
+        addToastBox();
         refocus();
         refreshLogs(0);
     }
@@ -413,7 +447,7 @@ public class MainActivity extends Activity {
     private View tabButton(String label, final String key) {
         boolean on = tab.equals(key);
         Button b = button(label, on ? PRI : Color.WHITE, on ? Color.WHITE : INK, !on);
-        b.setTextSize(16);
+        b.setTextSize(14); // 3 tabs: a label may wrap to 2 lines
         b.setMinHeight(dp(48));
         b.setMinimumHeight(dp(48));
         b.setPadding(dp(6), dp(4), dp(6), dp(4));
@@ -563,6 +597,7 @@ public class MainActivity extends Activity {
     }
 
     private EditText activeField() {
+        if (dF != null) { for (EditText f : dF) if (f.hasFocus()) return f; return dBox; }
         if (refQ != null) return refQ;
         return c1;
     }
@@ -584,6 +619,7 @@ public class MainActivity extends Activity {
             buzz(R_BAD);
             return;
         }
+        if (dF != null) { for (int i = 0; i < dF.length; i++) if (e == dF[i]) { dimEnter(i); return; } }
         String v = Scan.clean(raw);
         if (e == refQ) {
             e.setText("");
@@ -818,7 +854,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLogs(JSONObject d) {
-        if (!checkerShown) return;
+        if (!checkerShown || counts == null) return;
         JSONObject s = d.optJSONObject("summary");
         if (s != null) counts.setText(countsText(s.optInt("match"), s.optInt("mismatch"), s.optInt("not_found")));
         if (listIsBox) return;
@@ -853,6 +889,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderIdle() {
+        if (resultBox == null) return;
         resultBox.removeAllViews();
         TextView t = text(tab.equals("ref") ? "ยิงบาร์โค้ด Waybill No. หรือ Box No." : (points() == 3 ? "ยิงตามลำดับ: Box No. → Waybill No. → Label TW" : "ยิงตามลำดับ: Box No. → Waybill No."), 16, MUTED, true);
         t.setGravity(Gravity.CENTER);
@@ -869,7 +906,7 @@ public class MainActivity extends Activity {
 
     private final Runnable staleTask = new Runnable() {
         @Override public void run() {
-            if (resultBox.getChildCount() == 0) return;
+            if (resultBox == null || resultBox.getChildCount() == 0) return;
             View v = resultBox.getChildAt(0);
             v.animate().alpha(.45f).setDuration(400).start();
             View tag = v.findViewWithTag("new");
@@ -884,6 +921,7 @@ public class MainActivity extends Activity {
     /** heroLabel/heroValues: the answer of a Ref Check shown in very large type (Box No. for a waybill, Waybill No. for a box). */
     private void panel(int cls, String title, List<String[]> p, String msg, String summary, String heroLabel, String[] heroValues) {
         ui.removeCallbacks(staleTask);
+        if (resultBox == null) return; // บันทึก Dimension tab: no result panel
         int bg = cls == R_OK ? OK : cls == R_BAD ? BAD : cls == R_NF ? NF : WAIT;
         LinearLayout v = vbox();
         v.setBackground(round(bg, dp(14), 0));
@@ -1091,6 +1129,407 @@ public class MainActivity extends Activity {
         dlg[0].show();
     }
 
+
+    // ------------------------------------------------------------------ 3. บันทึก Dimension
+
+    private boolean isDim() { return checkerShown && "dim".equals(tab); }
+
+    private static final String[] D_NAMES = {"Box No", "Weight", "Length", "Width", "Height"};
+
+    private void buildDim(LinearLayout page) {
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        LinearLayout body = vbox();
+        body.setPadding(dp(8), dp(8), dp(8), dp(12));
+        sv.addView(body);
+        page.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout c = card();
+        c.setPadding(dp(10), dp(8), dp(10), dp(10));
+        dBox = scanField("ยิง Box No.");
+        dW = numField(); dL = numField(); dWd = numField(); dH = numField();
+        dF = new EditText[]{dBox, dW, dL, dWd, dH};
+        String[][] labels = {{"1. Box No", "เลขกล่อง"}, {"2. Weight", "กก."}, {"3. Length", "ซม."}, {"4. Width", "ซม."}, {"5. Height", "ซม."}};
+        for (int i = 0; i < dF.length; i++) {
+            LinearLayout row = hbox();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout lb = vbox();
+            lb.addView(text(labels[i][0], 15, INK, true));
+            lb.addView(text(labels[i][1], 11, MUTED, false));
+            row.addView(lb, new LinearLayout.LayoutParams(dp(96), -2));
+            row.addView(dF[i], new LinearLayout.LayoutParams(0, dp(52), 1));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            rp.bottomMargin = dp(6);
+            c.addView(row, rp);
+        }
+        dDup = text("", 13, NF, true);
+        dDup.setVisibility(View.GONE);
+        c.addView(dDup);
+
+        // 6. photo
+        LinearLayout pr = hbox();
+        pr.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout pv = new FrameLayout(this);
+        pv.setBackground(round(0xFFE5E7EB, dp(10), 0));
+        dPv = new ImageView(this);
+        dPv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        pv.addView(dPv, new FrameLayout.LayoutParams(-1, -1));
+        dPvHint = text("ยังไม่มีรูป", 12, MUTED, false);
+        dPvHint.setGravity(Gravity.CENTER);
+        pv.addView(dPvHint, new FrameLayout.LayoutParams(-1, -1));
+        pr.addView(pv, new LinearLayout.LayoutParams(dp(120), dp(96)));
+        LinearLayout pc = vbox();
+        pc.setPadding(dp(10), 0, 0, 0);
+        Button cam = button("6. ถ่ายรูป", INK, Color.WHITE, false);
+        cam.setTextSize(18);
+        cam.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openCamera(); } });
+        pc.addView(cam, new LinearLayout.LayoutParams(-1, dp(52)));
+        dFn = text("", 12, INK, false);
+        dFn.setTypeface(Typeface.MONOSPACE);
+        dFn.setPadding(0, dp(4), 0, 0);
+        pc.addView(dFn);
+        pr.addView(pc, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams prp = new LinearLayout.LayoutParams(-1, -2);
+        prp.topMargin = dp(4);
+        c.addView(pr, prp);
+
+        // 7. save
+        LinearLayout sr = hbox();
+        Button save = button("7. บันทึก", PRI, Color.WHITE, false);
+        save.setTextSize(19);
+        save.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dimSave(); } });
+        sr.addView(save, new LinearLayout.LayoutParams(0, dp(56), 1));
+        Button clear = button("ล้าง", Color.WHITE, INK, true);
+        clear.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dimReset(); } });
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(dp(84), dp(56));
+        cl.leftMargin = dp(8);
+        sr.addView(clear, cl);
+        LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, -2);
+        srp.topMargin = dp(10);
+        c.addView(sr, srp);
+        dMsg = text("", 14, BAD, true);
+        dMsg.setPadding(0, dp(6), 0, 0);
+        dMsg.setVisibility(View.GONE);
+        c.addView(dMsg);
+        body.addView(c);
+
+        dTitle = text("บันทึกวันนี้", 13, MUTED, true);
+        dTitle.setPadding(dp(4), dp(2), dp(4), dp(4));
+        body.addView(dTitle);
+        dList = vbox();
+        dList.setBackground(round(Color.WHITE, dp(10), LINE));
+        body.addView(dList);
+
+        // a draft left when the camera was open (the system may close the app meanwhile)
+        String[] draft = prefs.getString("dimDraft", "").split("\t", -1);
+        if (draft.length == 5) for (int i = 0; i < 5; i++) dF[i].setText(draft[i]);
+        String ph = prefs.getString("dimPhoto", "");
+        File pf = ph.isEmpty() ? null : new File(dimQ.dir(), ph);
+        if (pf != null && pf.exists()) {
+            dPhoto = pf;
+            Bitmap b = android.graphics.BitmapFactory.decodeFile(pf.getPath());
+            if (b != null) { dPv.setImageBitmap(b); dPvHint.setVisibility(View.GONE); }
+            dFn.setText(pf.getName());
+        } else dPhoto = null;
+        renderDimList();
+        refreshDimToday();
+    }
+
+    private EditText numField() {
+        final EditText e = scanField("0.00");
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setShowSoftInputOnFocus(true); // weights are typed, also on a handheld without keys
+        return e;
+    }
+
+    private void dimMsg(String m) {
+        if (dMsg == null) return;
+        dMsg.setText(m == null ? "" : m);
+        dMsg.setVisibility(m == null || m.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private static double parseNum(String s) {
+        try { return Double.parseDouble(s.trim().replace(',', '.')); } catch (Exception e) { return -1; }
+    }
+
+    private void focusField(EditText e) {
+        e.requestFocus();
+        e.setSelection(e.getText().length());
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (e != dBox || prefs.getBoolean("keyboard", false)) imm.showSoftInput(e, InputMethodManager.SHOW_IMPLICIT);
+        else imm.hideSoftInputFromWindow(e.getWindowToken(), 0);
+    }
+
+    /** Enter (or a scan) on field i: check it, then the next field; Enter on Height opens the camera. */
+    private void dimEnter(int i) {
+        EditText e = dF[i];
+        if (i == 0) {
+            String v = Scan.clean(e.getText().toString());
+            e.setText(v);
+            if (v.isEmpty()) { dimMsg("กรุณายิง Box No"); buzz(R_BAD); return; }
+            dimMsg(null);
+            buzzScan();
+            checkDup(v);
+            focusField(dW);
+            return;
+        }
+        double n = parseNum(e.getText().toString());
+        if (!(n > 0) || n >= 100000) { dimMsg("กรุณากรอก " + D_NAMES[i] + " เป็นตัวเลขมากกว่า 0"); e.selectAll(); buzz(R_BAD); return; }
+        e.setText(DimQueue.num(n));
+        dimMsg(null);
+        if (i < 4) { focusField(dF[i + 1]); return; }
+        if (dPhoto == null) openCamera();
+        else {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            imm.hideSoftInputFromWindow(e.getWindowToken(), 0);
+        }
+    }
+
+    private void checkDup(final String box) {
+        dDup.setVisibility(View.GONE);
+        net.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    final JSONObject d = api.get("/api/dimension/check?box=" + Uri.encode(box));
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (!isDim() || dBox == null || !box.equals(dBox.getText().toString()) || !d.optBoolean("exists")) return;
+                            JSONObject r = d.optJSONObject("row");
+                            dDup.setText("กล่อง " + box + " มีข้อมูลแล้ว" + (r == null ? "" : " (" + DimQueue.num(r.optDouble("weight")) + " kg · "
+                                    + DimQueue.num(r.optDouble("length")) + "×" + DimQueue.num(r.optDouble("width")) + "×" + DimQueue.num(r.optDouble("height")) + " cm)")
+                                    + "\nกดบันทึกจะทับข้อมูลและรูปเดิม");
+                            dDup.setVisibility(View.VISIBLE);
+                        }
+                    });
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    private String dimDraft() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 5; i++) b.append(i > 0 ? "\t" : "").append(dF[i].getText().toString().replace('\t', ' '));
+        return b.toString();
+    }
+
+    private void openCamera() {
+        String box = Scan.clean(dBox.getText().toString());
+        if (box.isEmpty()) { dimMsg("กรุณายิง Box No ก่อนถ่ายรูป"); focusField(dBox); buzz(R_BAD); return; }
+        File raw = new File(dimQ.dir(), "camera.jpg");
+        raw.delete();
+        Uri u = PhotoProvider.uri("camera.jpg");
+        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        i.putExtra(MediaStore.EXTRA_OUTPUT, u);
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.setClipData(ClipData.newRawUri("photo", u));
+        prefs.edit().putString("dimDraft", dimDraft()).apply();
+        try { startActivityForResult(i, REQ_PHOTO); }
+        catch (ActivityNotFoundException e) { dimMsg("ไม่พบแอปกล้องในเครื่องนี้"); buzz(R_BAD); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_PHOTO) return;
+        final File raw = new File(dimQ.dir(), "camera.jpg");
+        if (res != RESULT_OK || !raw.exists() || raw.length() == 0) { raw.delete(); if (isDim()) refocus(); return; }
+        String box = Scan.clean(dBox != null ? dBox.getText().toString() : prefs.getString("dimDraft", "").split("\t", -1)[0]);
+        // YYYYMMDD_<box>.jpg (a box still waiting in the queue with that name keeps its file: this one gets a suffix)
+        String base = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()) + "_" + (box.replaceAll("[^A-Za-z0-9._-]", "").isEmpty() ? "BOX" : box.replaceAll("[^A-Za-z0-9._-]", ""));
+        File out = new File(dimQ.dir(), base + ".jpg");
+        for (int n = 2; inQueue(out.getName()); n++) out = new File(dimQ.dir(), base + "-" + n + ".jpg");
+        final File dst = out;
+        if (dPvHint != null) dPvHint.setText("กำลังเตรียมรูป...");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final Bitmap small = DimQueue.prepare(raw, dst);
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (dPhoto != null && !dPhoto.equals(dst) && !inQueue(dPhoto.getName())) dPhoto.delete(); // a photo taken again
+                            dPhoto = dst;
+                            prefs.edit().putString("dimPhoto", dst.getName()).apply();
+                            if (!isDim()) return;
+                            dPv.setImageBitmap(small);
+                            dPvHint.setVisibility(View.GONE);
+                            dFn.setText(dst.getName());
+                            dimMsg(null);
+                            buzzScan();
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() { @Override public void run() { dimMsg("บันทึกรูปไม่ได้: " + e.getMessage()); buzz(R_BAD); } });
+                }
+            }
+        }).start();
+    }
+
+    private boolean inQueue(String name) {
+        for (DimQueue.Item it : dimQ.snapshot()) if (it.file.equals(name)) return true;
+        return false;
+    }
+
+    private void dimSave() {
+        String box = Scan.clean(dBox.getText().toString());
+        if (box.isEmpty()) { dimMsg("กรุณายิง Box No"); focusField(dBox); buzz(R_BAD); return; }
+        double[] v = new double[4];
+        for (int i = 0; i < 4; i++) {
+            v[i] = parseNum(dF[i + 1].getText().toString());
+            if (!(v[i] > 0) || v[i] >= 100000) { dimMsg("กรุณากรอก " + D_NAMES[i + 1]); focusField(dF[i + 1]); buzz(R_BAD); return; }
+        }
+        if (dPhoto == null || !dPhoto.exists()) { dimMsg("กรุณาถ่ายรูปกล่อง"); buzz(R_BAD); openCamera(); return; }
+        DimQueue.Item it = new DimQueue.Item();
+        it.key = Long.toString(System.currentTimeMillis(), 36);
+        it.box = box; it.w = v[0]; it.l = v[1]; it.wd = v[2]; it.h = v[3];
+        it.file = dPhoto.getName(); it.at = System.currentTimeMillis();
+        dPhoto = null; // the queue owns the file now
+        dimQ.add(it);
+        topToast("บันทึกกล่อง " + box + " แล้ว", "กำลัง upload รูปเบื้องหลัง พร้อมยิงกล่องถัดไป", 0xFF1D4ED8);
+        buzz(R_OK);
+        dimReset();
+    }
+
+    private void dimReset() {
+        if (dPhoto != null && !inQueue(dPhoto.getName())) dPhoto.delete();
+        dPhoto = null;
+        prefs.edit().remove("dimDraft").remove("dimPhoto").apply();
+        if (dF == null) return;
+        for (EditText f : dF) f.setText("");
+        dPv.setImageDrawable(null);
+        dPvHint.setText("ยังไม่มีรูป");
+        dPvHint.setVisibility(View.VISIBLE);
+        dFn.setText("");
+        dDup.setVisibility(View.GONE);
+        dimMsg(null);
+        focusField(dBox);
+    }
+
+    private void refreshDimToday() {
+        net.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    final JSONObject d = api.get("/api/dimension/today");
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            JSONArray r = d.optJSONArray("rows");
+                            dToday = r != null ? r : new JSONArray();
+                            renderDimList();
+                        }
+                    });
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    /** The boxes still on this handheld (queue) on top, then today's saves from the server. */
+    private void renderDimList() {
+        if (!isDim() || dList == null) return;
+        dList.removeAllViews();
+        List<DimQueue.Item> q = dimQ.snapshot();
+        java.util.Set<Long> inQ = new java.util.HashSet<>();
+        int n = 0;
+        for (int i = q.size() - 1; i >= 0; i--) {
+            DimQueue.Item it = q.get(i);
+            if (it.id > 0) inQ.add(it.id);
+            boolean bad = "error".equals(it.state) || (!it.msg.isEmpty() && "send".equals(it.state));
+            String tag = "send".equals(it.state) ? "กำลังส่ง" : "error".equals(it.state) ? "ไม่สำเร็จ" : "รอ upload";
+            String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(it.at));
+            dimRow(time, it.box, DimQueue.num(it.w) + " kg · " + DimQueue.num(it.l) + "×" + DimQueue.num(it.wd) + "×" + DimQueue.num(it.h) + " cm"
+                    + (it.msg.isEmpty() ? "" : "\n" + it.msg), tag, bad ? NF : 0xFF2563EB);
+            n++;
+        }
+        for (int i = 0; i < dToday.length(); i++) {
+            JSONObject r = dToday.optJSONObject(i);
+            if (r == null || inQ.contains(r.optLong("id"))) continue;
+            String at = r.optString("updated_at"); int sp = at.indexOf(' ');
+            String st = r.optString("upload_status");
+            String tag = "done".equals(st) ? "แล้ว" : "error".equals(st) ? "ไม่สำเร็จ" : "รอ upload";
+            dimRow(sp > 0 ? at.substring(sp + 1) : at, r.optString("box_no"), DimQueue.num(r.optDouble("weight")) + " kg · " + DimQueue.num(r.optDouble("length")) + "×"
+                    + DimQueue.num(r.optDouble("width")) + "×" + DimQueue.num(r.optDouble("height")) + " cm", tag, "done".equals(st) ? OK : "error".equals(st) ? NF : 0xFF2563EB);
+            n++;
+        }
+        if (n == 0) {
+            TextView t = text("ยังไม่มีรายการวันนี้", 14, MUTED, false);
+            t.setPadding(dp(12), dp(14), dp(12), dp(14));
+            dList.addView(t);
+        }
+        int p = q.size();
+        dTitle.setText("บันทึกวันนี้ (" + (n - p + countToday(inQ)) + ")" + (p > 0 ? " · รอ upload " + p : ""));
+    }
+
+    private int countToday(java.util.Set<Long> inQ) {
+        int c = 0;
+        for (int i = 0; i < dToday.length(); i++) { JSONObject r = dToday.optJSONObject(i); if (r != null && inQ.contains(r.optLong("id"))) c++; }
+        return c;
+    }
+
+    private void dimRow(String left, String main, String sub, String tag, int color) {
+        LinearLayout r = hbox();
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(12), dp(7), dp(12), dp(7));
+        r.addView(text(left, 12, MUTED, false), new LinearLayout.LayoutParams(dp(62), -2));
+        LinearLayout mid = vbox();
+        TextView m = text(main, 15, INK, true);
+        m.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        mid.addView(m);
+        mid.addView(text(sub, 12, MUTED, false));
+        r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView t = text(tag, 12, Color.WHITE, true);
+        t.setPadding(dp(8), dp(2), dp(8), dp(2));
+        t.setBackground(round(color, dp(10), 0));
+        r.addView(t);
+        if (dList.getChildCount() > 0) {
+            View line = new View(this);
+            line.setBackgroundColor(LINE);
+            dList.addView(line, new LinearLayout.LayoutParams(-1, 1));
+        }
+        dList.addView(r);
+    }
+
+    private void addToastBox() {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(270), -2, Gravity.TOP | Gravity.END);
+        lp.topMargin = dp(60);
+        lp.rightMargin = dp(8);
+        root.addView(toastBox, lp);
+    }
+
+    /** A notice at the top right of the screen (upload done, saved...), gone after a few seconds. */
+    private void topToast(String title, String sub, int color) {
+        if (toastBox == null) { toast(title); return; }
+        LinearLayout c = vbox();
+        GradientDrawable g = round(Color.WHITE, dp(10), color);
+        c.setBackground(g);
+        c.setElevation(dp(6));
+        c.setPadding(dp(12), dp(8), dp(12), dp(8));
+        c.addView(text(title, 14, color, true));
+        if (sub != null && !sub.isEmpty()) c.addView(text(sub, 12, INK, false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(6);
+        toastBox.addView(c, 0, lp);
+        toastBox.bringToFront();
+        final View v = c;
+        final LinearLayout box = toastBox;
+        ui.postDelayed(new Runnable() { @Override public void run() { box.removeView(v); } }, 4500);
+    }
+
+    private final DimQueue.Listener dimListener = new DimQueue.Listener() {
+        @Override public void onQueueChanged() { renderDimList(); }
+        @Override public void onSent(DimQueue.Item it) { if (isDim()) refreshDimToday(); }
+        @Override public void onUploaded(DimQueue.Item it) {
+            if (!checkerShown) return;
+            topToast("Upload กล่อง " + it.box + " เสร็จแล้ว", it.imgName, OK);
+            if (isDim()) refreshDimToday();
+        }
+        @Override public void onRejected(DimQueue.Item it, String msg) {
+            if (!checkerShown) return;
+            topToast("บันทึกกล่อง " + it.box + " ไม่ได้", msg + " กรุณาบันทึกใหม่", BAD);
+            buzz(R_BAD);
+        }
+        @Override public void onAuthLost(String msg) { if (checkerShown) logout(msg); }
+        @Override public void onCert(Exception e) {
+            if (checkerShown) onError(e, new Runnable() { @Override public void run() { dimQ.kick(); } }, null);
+        }
+    };
+
     // ------------------------------------------------------------------ view helpers
 
     private View topBar(String title, String sub, boolean tools) {
@@ -1148,7 +1587,7 @@ public class MainActivity extends Activity {
         boolean on = !prefs.getBoolean("keyboard", false);
         prefs.edit().putBoolean("keyboard", on).apply();
         kbBtn.setAlpha(on ? 1f : .55f);
-        EditText[] fs = {refQ, c1};
+        EditText[] fs = {refQ, c1, dBox};
         for (EditText f : fs) if (f != null) f.setShowSoftInputOnFocus(on);
         EditText t = activeField();
         t.requestFocus();

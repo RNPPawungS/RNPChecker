@@ -70,8 +70,8 @@ module.exports = function registerChecker(app, { db, auth, sheet = null }) {
 
   // remembers the last tab in a cookie so a refresh / revisit opens the same check type
   app.get('/checker', auth, async (req, res) => {
-    const saved = /(?:^|;\s*)ck_tab=(ref|cross)/.exec(req.headers.cookie || '');
-    const tab = req.query.tab === 'cross' || req.query.tab === 'ref' ? req.query.tab : (saved ? saved[1] : 'ref');
+    const saved = /(?:^|;\s*)ck_tab=(ref|cross|dim)/.exec(req.headers.cookie || '');
+    const tab = ['ref', 'cross', 'dim'].includes(req.query.tab) ? req.query.tab : (saved ? saved[1] : 'ref');
     res.setHeader('Set-Cookie', `ck_tab=${tab}; Path=/checker; Max-Age=31536000; SameSite=Lax`);
     res.render('checker', { tab });
   });

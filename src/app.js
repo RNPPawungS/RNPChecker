@@ -239,6 +239,7 @@ require('./imports')(app, { db, auth, upload, log, flash, sheet });
 checker(app, { db, auth, sheet }); // OK checks are written back to the Google Sheet (flag_check / flag_ref / flag_cross / check_datetime)
 appAuth.routes(app, { db, auth, log });
 require('./maintenance')(app, { db, auth, admin, flash, log }); // admin menu "Maintenance" (/maintenance)
+require('./dimension')(app, { db, auth, log, dmy }); // Checker tab "3. บันทึก Dimension" + Manage Data tab "ชั่งน้ำหนัก" (photos to Google Drive)
 
 // ---------- users (admin) ----------
 app.get('/users', auth, admin, async (req, res) => {

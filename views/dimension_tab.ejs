@@ -1,0 +1,215 @@
+<%# Checker tab "3. บันทึก Dimension" (dimension.js): Box No -> Weight -> Length -> Width -> Height (Enter moves on) -> photo -> save.
+    A save goes to the server in the background: the form is empty again at once for the next box, and the upload to
+    Google Drive is followed in the queue with a notice at the top right when it is done. %>
+<div class="dimgrid">
+  <div class="card">
+    <p class="muted" style="margin-top:0"><%= t('ยิงหรือพิมพ์แต่ละช่อง แล้วกด Enter เพื่อไปช่องถัดไป · ถ่ายรูป · กดบันทึก แล้วยิงกล่องถัดไปได้ทันที ระบบ upload รูปให้เองเบื้องหลัง') %></p>
+    <form id="dForm" class="dsteps" autocomplete="off" onsubmit="return false">
+      <label class="dfld"><span><i class="n">1</i>Box No<i><%= t('เลขกล่อง') %></i></span><input id="dBox" class="scan" placeholder="<%= t('ยิง barcode / พิมพ์เลขกล่อง') %>" autofocus></label>
+      <label class="dfld"><span><i class="n">2</i>Weight<i><%= t('น้ำหนัก (กก.)') %></i></span><input id="dW" inputmode="decimal" placeholder="0.00"></label>
+      <label class="dfld"><span><i class="n">3</i>Length<i><%= t('ความยาว (ซม.)') %></i></span><input id="dL" inputmode="decimal" placeholder="0.00"></label>
+      <label class="dfld"><span><i class="n">4</i>Width<i><%= t('ความกว้าง (ซม.)') %></i></span><input id="dWd" inputmode="decimal" placeholder="0.00"></label>
+      <label class="dfld"><span><i class="n">5</i>Height<i><%= t('ความสูง (ซม.)') %></i></span><input id="dH" inputmode="decimal" placeholder="0.00"></label>
+    </form>
+    <div class="flash warn" id="dDup" hidden style="margin:12px 0 0"></div>
+    <div class="flash error" id="dErr" role="alert" hidden style="margin:12px 0 0"></div>
+  </div>
+  <div class="card">
+    <h3>6. <%= t('ถ่ายรูปกล่อง') %></h3>
+    <div class="dshot" id="dShot"><div class="muted"><%= t('ยังไม่มีรูป') %><br><span class="sm"><%= t('กด "ถ่ายรูป" (มือถือเปิดกล้อง · คอมพิวเตอร์เลือกไฟล์)') %></span></div></div>
+    <input type="file" id="dFile" accept="image/*" capture="environment" hidden>
+    <div class="dacts"><button type="button" class="btn ghost" id="dCam"><%= t('ถ่ายรูป') %></button></div>
+    <div class="dacts"><button type="button" class="btn dbig" id="dSave">7. <%= t('บันทึก') %></button><button type="button" class="btn ghost" id="dClear"><%= t('ล้าง') %></button></div>
+  </div>
+</div>
+<div class="dimgrid rev">
+  <div class="card"><h3><%= t('กำลัง upload ไป Google Drive') %></h3><ul class="dq" id="dQ"></ul><p class="muted sm" id="dQe"><%= t('ไม่มีรายการค้าง') %></p></div>
+  <div class="card table"><div class="tbar"><h3 style="margin:0"><%= t('บันทึกวันนี้') %></h3>
+    <label class="sm"><input type="checkbox" id="dAll"> <%= t('แสดงของทุกคน') %></label> <a href="/data/dimension" class="sm"><%= t('ดูทั้งหมดในจัดการข้อมูล ›') %></a></div>
+    <div class="scroll"><table><thead><tr><th><%= t('เวลา') %></th><th>Box No</th><th class="num">Weight</th><th class="num">L × W × H</th><th><%= t('รูป') %></th></tr></thead><tbody id="dToday"></tbody></table></div></div>
+</div>
+<div class="dtoasts" id="dToasts" aria-live="polite"></div>
+<script>
+(function () {
+  var L = <%- JSON.stringify({
+    need: t('กรุณากรอก {f}'), num: t('กรุณากรอกตัวเลขมากกว่า 0'), photo: t('กรุณาถ่ายรูปกล่อง'), noPhoto: t('ยังไม่มีรูป'),
+    noPhotoHint: t('กด "ถ่ายรูป" (มือถือเปิดกล้อง · คอมพิวเตอร์เลือกไฟล์)'),
+    dup: t('กล่อง {box} มีข้อมูลแล้ว ({w} kg · {l} × {wd} × {h} cm) บันทึกจะทับข้อมูลและรูปเดิม'),
+    saved: t('บันทึกกล่อง {box} แล้ว'), savedOver: t('บันทึกทับกล่อง {box} แล้ว'), bg: t('กำลัง upload รูปเบื้องหลัง พร้อมยิงกล่องถัดไป'),
+    done: t('Upload กล่อง {box} เสร็จแล้ว'), sending: t('กำลังส่งไป server {p}%'), waiting: t('รอ upload ไป Google Drive'),
+    uploaded: t('upload แล้ว'), err: t('upload ไม่สำเร็จ ระบบจะลองใหม่อัตโนมัติ'), netErr: t('ส่งไป server ไม่ได้'), retry: t('ลองใหม่'),
+    open: t('เปิดรูป'), replaced: t('ถูกบันทึกทับแล้ว'), none: t('ยังไม่มีรายการวันนี้'), driveOff: t('ยังไม่ได้ตั้งค่า Google Drive (GOOGLE_DRIVE_FOLDER_ID)'),
+  }).replace(/</g, '\\u003c') %>;
+  var $ = function (i) { return document.getElementById(i); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var fill = function (s, v) { return s.replace(/\{(\w+)\}/g, function (m, k) { return v[k] != null ? v[k] : m; }); };
+  var f2 = function (n) { return Number(n).toFixed(2); };
+  var NAMES = ['Box No', 'Weight', 'Length', 'Width', 'Height'];
+  var ids = [$('dBox'), $('dW'), $('dL'), $('dWd'), $('dH')];
+  var img = null; // { blob, url }
+  var queue = []; // { key, box, url, p, state: send|wait|done|error|net, id, rev, msg, img_url, fd }
+
+  function beep(ok) {
+    if (!$('snd') || !$('snd').checked) return;
+    try {
+      var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+      o.frequency.value = ok ? 880 : 220; o.connect(g); g.connect(a.destination); g.gain.value = 0.15; o.start(); o.stop(a.currentTime + (ok ? 0.12 : 0.35));
+    } catch (e) {}
+  }
+  function err(m) { $('dErr').textContent = m || ''; $('dErr').hidden = !m; }
+  function toast(title, msg, kind, link) {
+    var t = document.createElement('div'); t.className = 'dtoast' + (kind ? ' ' + kind : '');
+    t.innerHTML = '<b>' + esc(title) + '</b>' + (msg ? '<span>' + esc(msg) + '</span>' : '') + (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(L.open) + '</a>' : '');
+    $('dToasts').insertBefore(t, $('dToasts').firstChild); setTimeout(function () { t.remove(); }, 6000);
+  }
+  function mark() {
+    ids.forEach(function (e) { e.classList.toggle('done', !!e.value.trim()); e.closest('.dfld').classList.toggle('cur', document.activeElement === e); });
+    $('dShot').classList.toggle('cur', !img && ids.every(function (e) { return e.value.trim(); }));
+  }
+  function showImg() {
+    if (!img) { $('dShot').innerHTML = '<div class="muted">' + esc(L.noPhoto) + '<br><span class="sm">' + esc(L.noPhotoHint) + '</span></div>'; return; }
+    $('dShot').innerHTML = '<img alt=""><span class="fn"></span>';
+    $('dShot').querySelector('img').src = img.url;
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    $('dShot').querySelector('.fn').textContent = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + (clean(ids[0].value).replace(/[^A-Za-z0-9._-]/g, '') || 'BOX') + '.jpg';
+  }
+  function clean(v) { return String(v || '').replace(/[\s\u0000-\u001f*^]/g, ''); }
+  function openCam() { $('dFile').value = ''; $('dFile').click(); }
+
+  // duplicate box: warn that saving overwrites it
+  var dupFor = '';
+  function checkDup() {
+    var b = clean(ids[0].value); if (!b || b === dupFor) return; dupFor = b;
+    fetch('/api/dimension/check?box=' + encodeURIComponent(b)).then(function (r) { return r.json(); }).then(function (d) {
+      if (clean(ids[0].value) !== b) return;
+      var w = $('dDup');
+      if (d.exists) { w.textContent = fill(L.dup, { box: d.box_no, w: f2(d.row.weight), l: f2(d.row.length), wd: f2(d.row.width), h: f2(d.row.height) }); w.hidden = false; }
+      else w.hidden = true;
+    }).catch(function () {});
+  }
+
+  ids.forEach(function (e, i) {
+    e.addEventListener('focus', mark);
+    e.addEventListener('input', function () { mark(); err(''); if (i === 0) { $('dDup').hidden = true; dupFor = ''; if (img) showImg(); } });
+    if (i === 0) e.addEventListener('blur', checkDup);
+    e.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== 'Tab') return;
+      if (ev.key === 'Tab' && ev.shiftKey) return;
+      ev.preventDefault();
+      if (i === 0) e.value = clean(e.value);
+      if (!e.value.trim()) { err(fill(L.need, { f: NAMES[i] })); beep(false); return; }
+      if (i > 0) { var n = parseFloat(e.value.replace(',', '.')); if (!(n > 0)) { err(L.num); e.select(); beep(false); return; } e.value = f2(n); }
+      err('');
+      if (i === 0) checkDup();
+      if (i < 4) ids[i + 1].focus(); else if (!img) openCam(); else $('dSave').focus();
+    });
+  });
+  $('dCam').addEventListener('click', openCam);
+  // the photo is made smaller (longest side 1600 px, JPEG) before it is sent: faster upload, less space
+  $('dFile').addEventListener('change', function () {
+    var f = this.files[0]; if (!f) return;
+    var u = URL.createObjectURL(f), im = new Image();
+    im.onload = function () {
+      var k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      c.toBlob(function (b) { setImg(b || f); }, 'image/jpeg', 0.85);
+    };
+    im.onerror = function () { URL.revokeObjectURL(u); setImg(f); };
+    im.src = u;
+  });
+  function setImg(b) { if (img) URL.revokeObjectURL(img.url); img = { blob: b, url: URL.createObjectURL(b) }; showImg(); mark(); $('dSave').focus(); }
+  function reset() { ids.forEach(function (e) { e.value = ''; }); img = null; showImg(); err(''); $('dDup').hidden = true; dupFor = ''; mark(); ids[0].focus(); }
+  $('dClear').addEventListener('click', reset);
+  $('dSave').addEventListener('click', function () {
+    var box = clean(ids[0].value);
+    if (!box) { err(fill(L.need, { f: 'Box No' })); ids[0].focus(); beep(false); return; }
+    var v = ids.slice(1).map(function (e) { return parseFloat(e.value.replace(',', '.')); });
+    for (var i = 0; i < 4; i++) if (!(v[i] > 0)) { err(fill(L.need, { f: NAMES[i + 1] })); ids[i + 1].focus(); beep(false); return; }
+    if (!img) { err(L.photo); beep(false); openCam(); return; }
+    var fd = new FormData();
+    fd.append('box_no', box); fd.append('weight', v[0]); fd.append('length', v[1]); fd.append('width', v[2]); fd.append('height', v[3]);
+    fd.append('source', 'web'); fd.append('photo', img.blob, box + '.jpg');
+    var it = { key: Date.now() + Math.random(), box: box, url: img.url, p: 0, state: 'send', fd: fd };
+    img = null; // the queue keeps the preview
+    queue.unshift(it); send(it); reset(); draw();
+  });
+
+  function send(it) {
+    it.state = 'send'; it.p = 0; draw();
+    var x = new XMLHttpRequest();
+    x.open('POST', '/api/dimension');
+    x.upload.onprogress = function (e) { if (e.lengthComputable) { it.p = Math.round(e.loaded / e.total * 100); draw(); } };
+    x.onload = function () {
+      var d = null; try { d = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 200 && d && d.id) {
+        it.id = d.id; it.rev = d.rev; it.box = d.box_no; it.state = 'wait'; it.fd = null;
+        toast(fill(d.overwritten ? L.savedOver : L.saved, { box: d.box_no }), L.bg, 'info'); beep(true);
+        loadToday(); poll(1500);
+      } else if (x.status === 400 && d && d.error) {
+        // the server refused the values: back into the form to fix
+        queue.splice(queue.indexOf(it), 1); err(d.error); beep(false);
+      } else { it.state = 'net'; it.msg = (d && d.error) || L.netErr + ' (' + x.status + ')'; beep(false); }
+      draw();
+    };
+    x.onerror = function () { it.state = 'net'; it.msg = L.netErr; draw(); beep(false); };
+    x.send(it.fd);
+  }
+
+  var pollT = null;
+  function poll(ms) { clearTimeout(pollT); pollT = setTimeout(check, ms || 3000); }
+  function check() {
+    var w = queue.filter(function (q) { return q.state === 'wait' || q.state === 'error'; });
+    if (!w.length) return;
+    fetch('/api/dimension/status?ids=' + w.map(function (q) { return q.id + ':' + q.rev; }).join(','), { cache: 'no-store' })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        var changed = false;
+        (d.items || []).forEach(function (s) {
+          var it = w.filter(function (q) { return q.id === s.id && q.rev === s.rev; })[0]; if (!it) return;
+          if (s.status === 'done') { it.state = 'done'; it.img_url = s.img_url; changed = true; gone(it); toast(fill(L.done, { box: it.box }), s.img_name, '', s.img_url); }
+          else if (s.status === 'replaced' || s.status === 'gone') { it.state = 'done'; it.msg = L.replaced; changed = true; gone(it); }
+          else if (s.status === 'error') { it.state = 'error'; it.msg = s.error; }
+          else { it.state = 'wait'; it.msg = d.drive === false ? L.driveOff : ''; }
+        });
+        draw(); if (changed) loadToday();
+        poll(3000);
+      }).catch(function () { poll(6000); });
+  }
+
+  // a finished upload stays in the list a few seconds, then leaves it (and its preview is freed)
+  function gone(it) { setTimeout(function () { queue = queue.filter(function (q) { return q !== it; }); URL.revokeObjectURL(it.url); draw(); }, 8000); }
+  function draw() {
+    var open = queue;
+    $('dQ').innerHTML = open.map(function (q) {
+      var tag = q.state === 'send' ? '<span class="tag up">' + esc(fill(L.sending, { p: q.p })) + '</span>'
+        : q.state === 'wait' ? '<span class="tag up">' + esc(L.waiting) + '</span>'
+        : q.state === 'done' ? '<span class="tag active">' + esc(q.msg || L.uploaded) + '</span>'
+        : q.state === 'net' ? '<button class="btn ghost sm" data-retry="' + q.key + '">' + esc(L.retry) + '</button>'
+        : '<span class="tag pending">' + esc(L.err) + '</span>';
+      var bar = q.state === 'done' ? 100 : q.state === 'send' ? q.p * 0.6 : q.state === 'wait' ? 75 : 60;
+      return '<li class="s-' + q.state + '"><img src="' + esc(q.url) + '" alt=""><div><b>' + esc(q.box) + '</b>'
+        + (q.msg && q.state !== 'done' ? '<small class="em">' + esc(q.msg) + '</small>' : '')
+        + '<div class="bar2"><i style="width:' + bar + '%"></i></div></div>' + tag + '</li>';
+    }).join('');
+    $('dQe').hidden = open.length > 0;
+  }
+  $('dQ').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-retry]'); if (!b) return;
+    var it = queue.filter(function (q) { return String(q.key) === b.dataset.retry; })[0]; if (it) send(it);
+  });
+
+  function loadToday() {
+    fetch('/api/dimension/today' + ($('dAll').checked ? '?all=1' : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      $('dToday').innerHTML = (d.rows || []).map(function (r) {
+        var tm = String(r.updated_at || '').slice(11, 19);
+        return '<tr><td class="muted sm">' + esc(tm) + ($('dAll').checked ? '<br>' + esc(r.email || '') : '') + '</td><td class="mono">' + esc(r.box_no) + '</td><td class="num">' + f2(r.weight)
+          + '</td><td class="num">' + f2(r.length) + ' × ' + f2(r.width) + ' × ' + f2(r.height) + '</td><td>'
+          + (r.img_url ? '<a href="' + esc(r.img_url) + '" target="_blank" rel="noopener">' + esc(L.open) + '</a>' : '<span class="tag ' + (r.upload_status === 'error' ? 'pending' : 'up') + '">' + esc(r.upload_status === 'error' ? L.err : L.waiting) + '</span>') + '</td></tr>';
+      }).join('') || '<tr><td colspan="5" class="muted center">' + esc(L.none) + '</td></tr>';
+    }).catch(function () {});
+  }
+  $('dAll').addEventListener('change', loadToday);
+  window.addEventListener('beforeunload', function (e) { if (queue.some(function (q) { return q.state === 'send' || q.state === 'net'; })) { e.preventDefault(); e.returnValue = ''; } });
+  loadToday(); mark(); ids[0].focus();
+})();
+</script>

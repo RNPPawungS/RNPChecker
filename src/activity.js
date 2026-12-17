@@ -20,6 +20,10 @@ const ACTIONS = {
   user_delete: ['users', 'ลบผู้ใช้'],
   check_ref: ['check', 'Ref Check'],
   check_cross: ['check', 'Cross Ref Check'],
+  dim_save: ['check', 'บันทึก Dimension'],
+  dim_edit: ['data', 'แก้ไขข้อมูลชั่งน้ำหนัก'],
+  dim_delete: ['data', 'ลบข้อมูลชั่งน้ำหนัก'],
+  dim_export: ['file', 'ส่งออก Excel (ชั่งน้ำหนัก)'],
   log_keep: ['maint', 'ตั้งค่าเก็บ log'],
   log_purge: ['maint', 'Purge log'],
 };
@@ -70,6 +74,10 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
       case 'user_update': return `${m.email}: ` + [m.status && `${t('สถานะ')} → ${t(STATUS[m.status] || m.status)}`,
         m.role && `${t('สิทธิ์')} → ${t(ROLE[m.role] || m.role)}`].filter(Boolean).join(', ');
       case 'user_delete': return m.email || '';
+      case 'dim_save': return `Box No ${m.box} · ${m.w} kg · ${m.l} × ${m.wd} × ${m.h} cm` + (m.over ? ` · ${t('บันทึกทับข้อมูลเดิม')}` : '') + (m.app ? ' · Android' : '');
+      case 'dim_edit': return `Box No ${m.box}` + (m.changes?.length ? ': ' + m.changes.join(', ') : ` (${t('ไม่มีการเปลี่ยนแปลง')})`);
+      case 'dim_delete': return t('{n} รายการ', { n: n(m.n) }) + (m.boxes?.length ? ': ' + m.boxes.join(', ') + (m.n > m.boxes.length ? ' …' : '') : '');
+      case 'dim_export': return t('{n} รายการ', { n: n(m.n) }) + (m.q ? ' · ' + t('ค้นหา "{q}"', { q: m.q }) : '') + (m.from || m.to ? ` · ${m.from || '…'} – ${m.to || '…'}` : '');
       case 'check_ref': return `${r.in1} · ${t(RESULT[r.result] || r.result)}` + (r.detail ? ` · ${t(r.detail)}` : '');
       case 'check_cross': {
         const res = t(RESULT[r.result] || r.result);

@@ -82,13 +82,15 @@ function config() {
 
 // ---------- Google API (service account, no extra package) ----------
 let token = null;
-async function accessToken(keyFile) {
-  if (token && token.exp > Date.now() + 60000) return token.value;
+const tokens = {}; // by scope (Sheets here, Drive for the dimension photos: drive.js)
+async function accessToken(keyFile, scope = 'https://www.googleapis.com/auth/spreadsheets') {
+  const t = tokens[scope];
+  if (t && t.exp > Date.now() + 60000) return t.value;
   const key = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
   const now = Math.floor(Date.now() / 1000);
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const body = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
-    iss: key.client_email, scope: 'https://www.googleapis.com/auth/spreadsheets',
+    iss: key.client_email, scope,
     aud: key.token_uri || 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
   })}`;
   const jwt = `${body}.${crypto.sign('RSA-SHA256', Buffer.from(body), key.private_key).toString('base64url')}`;
@@ -99,8 +101,9 @@ async function accessToken(keyFile) {
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Google login ไม่สำเร็จ: ${j.error_description || j.error || r.status}`);
-  token = { value: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, email: key.client_email };
-  return token.value;
+  tokens[scope] = { value: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, email: key.client_email };
+  if (scope.endsWith('/spreadsheets')) token = tokens[scope];
+  return tokens[scope].value;
 }
 
 async function api(cfg, path, opts = {}) {
@@ -495,3 +498,4 @@ module.exports.writeChecks = writeChecks;
 module.exports.checkColumns = checkColumns;
 module.exports.checkTime = checkTime;
 module.exports.stamp = stamp;
+module.exports.accessToken = accessToken;
