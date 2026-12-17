@@ -64,6 +64,7 @@ packing-update
 
 ## เชื่อม Google Sheet (ตั้งค่าครั้งเดียว)
 ต้องมีหัวคอลัมน์ `DATE`, `CTN NO.`, `AWB`, `flag_upload` ในแถวแรกของ sheet `DATA` (ตำแหน่งคอลัมน์ไม่สำคัญ) และถ้ามีคอลัมน์ `Remark` จะใช้เขียนสาเหตุของแถวที่ Import ไม่ได้ (ไม่บังคับ)
+- **เขียนผลเช็ค Checker กลับลง Sheet:** เมื่อสแกนผ่าน (Ref Check พบข้อมูล / Cross Ref Check ตรง) ระบบจะเขียนค่าแบบ Raw String (`valueInputOption: RAW`) ลงคอลัมน์ `I: flag_check`, `J: flag_ref`, `K: flag_cross`, `L: check_datetime` (`YYYYMMDD_HHMMSS` จากเวลาเครื่อง Handheld หรือเวลาเซิร์ฟเวอร์) โดย Ref Check เขียน `flag_check="true"`, `flag_ref="true"` และ Cross Ref Check เขียน `flag_check="true"`, `flag_cross="true"` หากยิงซ้ำทั้ง 2 โหมดจะคงค่า flag เดิมไว้ไม่ทับกัน และอัปเดต `check_datetime` เป็นเวลาล่าสุด (หากหัวคอลัมน์ยังไม่มีในแถวที่ 1 และคอลัมน์ I–L ว่าง ระบบจะสร้างหัวคอลัมน์ให้)
 
 1. **สร้าง service account** ที่ [Google Cloud Console](https://console.cloud.google.com/) (ใช้ project เดียวกับ Google OAuth ของเว็บได้)
    - APIs & Services → Library → เปิด **Google Sheets API**

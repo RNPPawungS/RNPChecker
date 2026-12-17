@@ -637,9 +637,18 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ checks
 
+    /**
+     * Time of this handheld as YYYYMMDD_HHMMSS, sent as check_time with every check: the server writes it to
+     * check_datetime in the Google Sheet when the check is OK (it uses its own clock when this one is off by over a day).
+     */
+    private static String checkTime() {
+        return new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+    }
+
     private void doRef(final String q) {
         final String type = prefs.getString("refType", "auto");
         final String day = opDate();
+        final String at = checkTime(); // the moment of the scan (the request may wait in the queue)
         startWait(pairs("เลขที่ยิง", Scan.show(q), "hl"));
         if (listIsBox) { listIsBox = false; refreshLogs(0); }
         net.execute(new Runnable() {
@@ -649,6 +658,7 @@ public class MainActivity extends Activity {
                     body.put("q", q);
                     body.put("type", type);
                     body.put("date", day);
+                    body.put("check_time", at);
                     final JSONObject d = api.post("/api/checker/ref", body);
                     ui.post(new Runnable() { @Override public void run() { showRef(q, d); } });
                 } catch (final Exception e) {
@@ -702,6 +712,7 @@ public class MainActivity extends Activity {
     private void doScan(final String q) {
         final String day = opDate();
         final int pts = points();
+        final String at = checkTime();
         net.execute(new Runnable() {
             @Override public void run() {
                 try {
@@ -715,6 +726,7 @@ public class MainActivity extends Activity {
                     body.put("points", pts);
                     body.put("q", q);
                     body.put("date", day);
+                    body.put("check_time", at);
                     final JSONObject d = api.post("/api/checker/scan", body);
                     JSONObject set = d.optJSONObject("set");
                     String field = d.isNull("field") ? null : d.optString("field");

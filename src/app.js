@@ -236,7 +236,7 @@ function liveStatus(req) {
 }
 app.get('/api/live/status', auth, (req, res) => res.set('Cache-Control', 'no-store').json(liveStatus(req)));
 require('./imports')(app, { db, auth, upload, log, flash, sheet });
-checker(app, { db, auth });
+checker(app, { db, auth, sheet }); // OK checks are written back to the Google Sheet (flag_check / flag_ref / flag_cross / check_datetime)
 appAuth.routes(app, { db, auth, log });
 require('./maintenance')(app, { db, auth, admin, flash, log }); // admin menu "Maintenance" (/maintenance)
 
