@@ -24,6 +24,7 @@ const ACTIONS = {
   dim_edit: ['data', 'แก้ไขข้อมูลชั่งน้ำหนัก'],
   dim_delete: ['data', 'ลบข้อมูลชั่งน้ำหนัก'],
   dim_export: ['file', 'ส่งออก Excel (ชั่งน้ำหนัก)'],
+  dim_map: ['file', 'Map ไฟล์น้ำหนัก'],
   log_keep: ['maint', 'ตั้งค่าเก็บ log'],
   log_purge: ['maint', 'Purge log'],
 };
@@ -78,6 +79,8 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
       case 'dim_edit': return `Box No ${m.box}` + (m.changes?.length ? ': ' + m.changes.join(', ') : ` (${t('ไม่มีการเปลี่ยนแปลง')})`);
       case 'dim_delete': return t('{n} รายการ', { n: n(m.n) }) + (m.boxes?.length ? ': ' + m.boxes.join(', ') + (m.n > m.boxes.length ? ' …' : '') : '') + (m.photos_left?.length ? ' · ' + t('ลบรูปใน Google Drive ไม่ได้: {boxes} (ตรวจสิทธิ์ของ service account ใน Shared Drive)', { boxes: m.photos_left.join(', ') }) : '');
       case 'dim_export': return t('{n} รายการ', { n: n(m.n) }) + (m.q ? ' · ' + t('ค้นหา "{q}"', { q: m.q }) : '') + (m.from || m.to ? ` · ${m.from || '…'} – ${m.to || '…'}` : '');
+      case 'dim_map': return `${m.file || ''} · ` + (m.failed ? t('ล้มเหลว') + (m.msg ? `: ${m.msg}` : '')
+        : t('Box No {n} แถว · พบ {ok} · ไม่พบ {miss}', { n: n(m.n), ok: n(m.ok), miss: n(m.miss) }));
       case 'check_ref': return `${r.in1} · ${t(RESULT[r.result] || r.result)}` + (r.detail ? ` · ${t(r.detail)}` : '');
       case 'check_cross': {
         const res = t(RESULT[r.result] || r.result);
