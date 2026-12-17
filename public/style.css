@@ -438,5 +438,6 @@ details summary{cursor:pointer}
 .thumb{width:48px;height:48px;object-fit:cover;border-radius:8px;display:block;background:var(--line2)}
 td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 
-/* จัดการข้อมูล (/data, /data/dimension, /upload): the page uses the whole width of the screen */
-main.wrap.wide,.wrap.wide{max-width:none;padding-left:clamp(16px,2vw,32px);padding-right:clamp(16px,2vw,32px)}
+/* จัดการข้อมูล (/data, /data/dimension, /upload): 80% of the screen width, centred; never narrower than the other pages
+   (1240px, or the whole screen on a small one) */
+main.wrap.wide,.wrap.wide{max-width:none;width:max(80%, min(1240px, 100%))}
