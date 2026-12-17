@@ -22,6 +22,7 @@
   <button class="btn"><%= t('ค้นหา') %></button>
   <a class="btn ghost" href="/data/dimension"><%= t('ล้าง') %></a>
   <button class="btn ghost" formaction="/data/dimension/export"><%- icon('sheet') %><%= t('ส่งออก Excel') %></button>
+  <button class="btn ghost" type="button" onclick="mapOpen()"><%- icon('upload') %><%= t('Map ไฟล์น้ำหนัก') %></button>
 </form>
 <form method="post" action="/data/dimension/delete" id="del" onsubmit="return confirm(<%= t.js('ยืนยันการลบรายการที่เลือก? รูปใน Google Drive จะถูกลบด้วย') %>)"></form>
 <div class="card table">
@@ -57,6 +58,120 @@
   <p class="muted sm" style="margin:0"><%= t('ต้องการเปลี่ยนรูป ให้บันทึกกล่องนี้ใหม่ที่ Checker › 3. บันทึก Dimension (บันทึกทับ)') %></p>
   <div class="row"><button class="btn"><%= t('บันทึก') %></button><button type="button" class="btn ghost" onclick="dlg.close()"><%= t('ยกเลิก') %></button></div>
 </form></dialog>
+<dialog id="mapdlg" class="mapdlg"><div class="stack">
+  <h3><%- icon('upload') %> <%= t('Map ไฟล์น้ำหนัก') %></h3>
+  <p class="muted sm" style="margin:0"><%= t('เลือกไฟล์ Excel (.xlsx) ที่มีคอลัมน์ Box No ระบบจะเติม Weight, Length, Width, Height ของกล่องที่มีในระบบ และระบายสีเขียว แล้วให้ดาวน์โหลดไฟล์ _mapped') %></p>
+  <form id="mapform" class="row" onsubmit="return mapRun(event)">
+    <input type="file" name="file" id="mapfile" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required style="flex:1;min-width:0">
+    <button class="btn" id="mapgo"><%= t('เริ่ม Map') %></button>
+  </form>
+  <div id="mapprog" class="progress" hidden>
+    <div class="row" style="justify-content:space-between"><b id="mapstate" class="sm"></b><span id="mappct" class="muted sm"></span></div>
+    <div class="bar"><span id="mapbar"></span></div>
+    <ol id="mapsteps" class="mapsteps"></ol>
+  </div>
+  <div id="mapres" hidden>
+    <div class="mapsum" id="mapsum"></div>
+    <div class="row" style="justify-content:space-between;margin:8px 0">
+      <label class="sm" style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="mapmiss" style="width:auto;margin:0" onchange="mapTable()"> <%= t('แสดงเฉพาะที่ไม่พบในระบบ') %></label>
+      <a class="btn" id="mapdl" href="#"><%- icon('download') %><span id="mapdlname"></span></a>
+    </div>
+    <div class="scroll mapscroll"><table class="dimtable"><thead><tr><th class="num"><%= t('แถว') %></th><th>Box No</th><th><%= t('สถานะ') %></th><th class="num">Weight (kg)</th><th class="num">Length (cm)</th><th class="num">Width (cm)</th><th class="num">Height (cm)</th></tr></thead><tbody id="maprows"></tbody></table></div>
+  </div>
+  <div class="row"><button type="button" class="btn ghost" onclick="mapdlg.close()"><%= t('ปิด') %></button></div>
+</div></dialog>
+<script>
+(function () {
+  var T = {
+    send: <%- t.js('ส่งไฟล์ไป server {p}%') %>, sent: <%- t.js('ส่งไฟล์ไป server แล้ว · รอระบบประมวลผล') %>,
+    run: <%- t.js('กำลัง Map ข้อมูล…') %>, done: <%- t.js('Map เสร็จแล้ว ({s} วินาที)') %>, fail: <%- t.js('Map ไม่สำเร็จ') %>,
+    net: <%- t.js('ส่งไป server ไม่ได้') %>, total: <%- t.js('Box No ในไฟล์') %>, ok: <%- t.js('พบในระบบ (เติมข้อมูล + สีเขียว)') %>,
+    miss: <%- t.js('ไม่พบในระบบ (ไม่เปลี่ยน)') %>, found: <%- t.js('พบ') %>, notfound: <%- t.js('ไม่พบ') %>, dl: <%- t.js('ดาวน์โหลด {name}') %>,
+    none: <%- t.js('ไม่พบข้อมูล') %>
+  };
+  var f = function (s, v) { return s.replace(/\{(\w+)\}/g, function (m, k) { return v[k] != null ? v[k] : m; }); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var $ = function (id) { return document.getElementById(id); };
+  // share of the progress bar each step ends at
+  var END = { upload: 20, read: 32, header: 38, boxes: 44, lookup: 62, map: 92, write: 100 };
+  var START = { upload: 0, read: 20, header: 32, boxes: 38, lookup: 44, map: 62, write: 92 };
+  var rows = [], timer = null, t0 = 0;
+  function pct(p) { p = Math.max(0, Math.min(100, Math.round(p))); $('mapbar').style.width = p + '%'; $('mappct').textContent = p + '%' + (t0 ? ' · ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s' : ''); }
+  function step(k, state, msg, p, of) {
+    var li = $('mapstep-' + k);
+    if (!li) { li = document.createElement('li'); li.id = 'mapstep-' + k; $('mapsteps').appendChild(li); }
+    li.className = 's-' + state;
+    li.innerHTML = '<i>' + (state === 'ok' ? '✓' : state === 'err' ? '✕' : '') + '</i><span>' + esc(msg) + '</span>';
+    var b = START[k] || 0, e = END[k] || b;
+    pct(state === 'ok' ? e : of ? b + (e - b) * p / of : b + (e - b) / 3);
+  }
+  window.mapOpen = function () {
+    if (!timer) { $('mapform').reset(); $('mapprog').hidden = true; $('mapres').hidden = true; }
+    mapdlg.showModal();
+  };
+  window.mapTable = function () {
+    var only = $('mapmiss').checked, h = '';
+    rows.forEach(function (r) {
+      if (only && r.ok) return;
+      var n = function (v) { return r.ok ? Number(v).toFixed(2) : '—'; };
+      h += '<tr class="' + (r.ok ? 'mapok' : 'mapno') + '"><td class="num muted">' + r.r + '</td><td class="mono">' + esc(r.box) + '</td><td><span class="tag ' + (r.ok ? 'active' : 'disabled') + '">'
+        + (r.ok ? T.found : T.notfound) + '</span></td><td class="num">' + n(r.w) + '</td><td class="num">' + n(r.l) + '</td><td class="num">' + n(r.wd) + '</td><td class="num">' + n(r.h) + '</td></tr>';
+    });
+    $('maprows').innerHTML = h || '<tr><td colspan="7" class="muted center">' + T.none + '</td></tr>';
+  };
+  window.mapRun = function (ev) {
+    ev.preventDefault();
+    var file = $('mapfile').files[0];
+    if (!file || timer) return false;
+    $('mapsteps').innerHTML = ''; $('mapprog').hidden = false; $('mapres').hidden = true; $('mapgo').disabled = true;
+    $('mapstate').className = 'sm'; $('mapstate').textContent = T.run; t0 = Date.now();
+    timer = setInterval(function () { $('mappct').textContent = $('mapbar').style.width + ' · ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'; }, 200);
+    var fd = new FormData(); fd.append('file', file);
+    var x = new XMLHttpRequest(), seen = 0, end = false;
+    x.open('POST', '/data/dimension/map');
+    x.upload.onprogress = function (e) { if (e.lengthComputable) step('upload', 'run', f(T.send, { p: Math.round(e.loaded / e.total * 100) }), e.loaded, e.total); };
+    x.upload.onload = function () { step('upload', 'ok', T.sent); };
+    function finish(ok, msg) {
+      clearInterval(timer); timer = null; $('mapgo').disabled = false;
+      $('mapstate').className = 'sm ' + (ok ? 'ok' : 'err'); $('mapstate').textContent = msg;
+      if (!ok) $('mapbar').style.background = 'var(--err)'; else $('mapbar').style.background = '';
+      end = true;
+    }
+    function lines() {
+      var txt = x.responseText, i;
+      while ((i = txt.indexOf('\n', seen)) >= 0) {
+        var line = txt.slice(seen, i); seen = i + 1;
+        if (!line.trim()) continue;
+        var m; try { m = JSON.parse(line); } catch (e) { continue; }
+        if (m.step) step(m.step, m.state, m.msg, m.p, m.of);
+        else if (m.error) {
+          var last = $('mapsteps').lastElementChild; if (last && last.className === 's-run') { last.className = 's-err'; last.querySelector('i').textContent = '✕'; }
+          step('error', 'err', m.error); finish(false, T.fail);
+        } else if (m.done) {
+          rows = m.rows || [];
+          var s = m.summary;
+          $('mapsum').innerHTML = '<div><b>' + s.rows + '</b><span>' + T.total + '</span></div><div class="g"><b>' + s.ok + '</b><span>' + T.ok + '</span></div><div class="r"><b>' + s.miss + '</b><span>' + T.miss + '</span></div>';
+          $('mapdl').href = '/data/dimension/map/' + m.token; $('mapdl').setAttribute('download', m.name);
+          $('mapdlname').textContent = f(T.dl, { name: m.name });
+          $('mapmiss').checked = false; mapTable(); $('mapres').hidden = false; pct(100);
+          finish(true, f(T.done, { s: (m.ms / 1000).toFixed(1) }));
+        }
+      }
+    }
+    x.onprogress = lines;
+    x.onload = function () {
+      if (x.status >= 400 && !seen) {
+        var e = T.fail; try { e = JSON.parse(x.responseText).error || e; } catch (_) {}
+        step('error', 'err', e); return finish(false, T.fail);
+      }
+      lines(); if (!end) finish(false, T.fail);
+    };
+    x.onerror = function () { step('error', 'err', T.net); finish(false, T.net); };
+    x.send(fd);
+    return false;
+  };
+})();
+</script>
 <script>
 function edit(r){const e=dlg.querySelector('form').elements;e['id'].value=r.id;e['box_no'].value=r.b;e['weight'].value=r.w;e['length'].value=r.l;e['width'].value=r.wd;e['height'].value=r.h;dlg.showModal();}
 </script>

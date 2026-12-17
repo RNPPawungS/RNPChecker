@@ -241,6 +241,7 @@ checker(app, { db, auth, sheet }); // OK checks are written back to the Google S
 appAuth.routes(app, { db, auth, log });
 require('./maintenance')(app, { db, auth, admin, flash, log }); // admin menu "Maintenance" (/maintenance)
 require('./dimension')(app, { db, auth, log, dmy }); // Checker tab "3. บันทึก Dimension" + Manage Data tab "ชั่งน้ำหนัก" (photos to Google Drive)
+require('./dimmap')(app, { db, auth, log }); // Manage Data › ชั่งน้ำหนัก › "Map ไฟล์น้ำหนัก": fills Weight / Length / Width / Height into an uploaded Excel by Box No
 
 // ---------- users (admin) ----------
 app.get('/users', auth, admin, async (req, res) => {

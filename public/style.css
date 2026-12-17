@@ -441,3 +441,22 @@ details summary{cursor:pointer}
 .thumb{width:48px;height:48px;object-fit:cover;border-radius:8px;display:block;background:var(--line2)}
 td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 
+
+/* ---------- ชั่งน้ำหนัก › Map ไฟล์น้ำหนัก ---------- */
+dialog.mapdlg{width:min(820px,94vw)}
+dialog.mapdlg h3{display:flex;align-items:center;gap:8px;margin:0}dialog.mapdlg h3 svg{width:20px;height:20px;color:var(--pri)}
+.mapsteps{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.mapsteps li{display:flex;gap:8px;align-items:flex-start;color:var(--ink2)}
+.mapsteps li i{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700;margin-top:1px}
+.mapsteps li.s-ok i{background:var(--ok-50);color:var(--ok)}
+.mapsteps li.s-err{color:var(--err)}.mapsteps li.s-err i{background:var(--err-50);color:var(--err)}
+.mapsteps li.s-run i{border:2px solid var(--line);border-top-color:var(--pri);animation:mapspin .8s linear infinite}
+@keyframes mapspin{to{transform:rotate(360deg)}}
+.mapsum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.mapsum div{border:1px solid var(--line);border-top:4px solid #94a3b8;border-radius:12px;padding:10px 14px}
+.mapsum div.g{border-top-color:#16a34a}.mapsum div.r{border-top-color:#dc2626}
+.mapsum b{display:block;font-size:22px}.mapsum span{color:var(--muted);font-size:12px}
+.mapscroll{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.mapscroll th{position:sticky;top:0;background:var(--card)}
+tr.mapok td:nth-child(2),tr.mapok td:nth-child(n+4){background:#ecfdf3}
+@media (max-width:640px){.mapsum{grid-template-columns:1fr}}
