@@ -8,6 +8,7 @@
     <button type="button" class="btn" id="upBtn" title="<%= t('Import ไฟล์ Excel / CSV (ถ้า Waybill No. มีอยู่แล้ว ระบบจะอัปเดตทับข้อมูลเดิม)') %>"><%- icon('upload') %><span><%= t('Import ข้อมูล') %></span></button>
   </form>
 </div>
+<div class="tabs"><a href="/data" class="on">Dispatch Check</a><a href="/data/dimension"><%= t('ชั่งน้ำหนัก') %></a></div>
 <div class="flash error" id="upErr" role="alert" hidden></div>
 <dialog id="waitDlg" class="waitdlg"><div class="center">
   <div class="waitspin"><%- icon('reset', 'spin') %></div>

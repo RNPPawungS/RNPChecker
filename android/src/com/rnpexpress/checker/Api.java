@@ -84,6 +84,24 @@ final class Api {
     JSONObject postNoAuth(String path, JSONObject body) throws Exception { return request("POST", path, body, false); }
 
     private JSONObject request(String method, String path, JSONObject body, boolean withToken) throws Exception {
+        return send(method, path, body == null ? null : body.toString().getBytes("UTF-8"), "application/json; charset=utf-8", withToken, 15000);
+    }
+
+    /** multipart/form-data POST: text fields and one JPEG file (บันทึก Dimension: fields + the box photo). */
+    JSONObject postPhoto(String path, String[][] fields, String fileField, String fileName, byte[] jpeg) throws Exception {
+        String b = "----rnp" + System.currentTimeMillis();
+        ByteArrayOutputStream out = new ByteArrayOutputStream(jpeg.length + 1024);
+        for (String[] f : fields) {
+            out.write(("--" + b + "\r\nContent-Disposition: form-data; name=\"" + f[0] + "\"\r\n\r\n" + f[1] + "\r\n").getBytes("UTF-8"));
+        }
+        out.write(("--" + b + "\r\nContent-Disposition: form-data; name=\"" + fileField + "\"; filename=\"" + fileName.replace("\"", "") + "\"\r\n"
+                + "Content-Type: image/jpeg\r\n\r\n").getBytes("UTF-8"));
+        out.write(jpeg);
+        out.write(("\r\n--" + b + "--\r\n").getBytes("UTF-8"));
+        return send("POST", path, out.toByteArray(), "multipart/form-data; boundary=" + b, true, 60000);
+    }
+
+    private JSONObject send(String method, String path, byte[] body, String contentType, boolean withToken, int readTimeout) throws Exception {
         URL url = new URL(server() + path);
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         if (c instanceof HttpsURLConnection && sslFactory != null) {
@@ -91,7 +109,7 @@ final class Api {
             ((HttpsURLConnection) c).setHostnameVerifier(hostVerifier);
         }
         c.setConnectTimeout(6000);
-        c.setReadTimeout(15000);
+        c.setReadTimeout(readTimeout);
         c.setInstanceFollowRedirects(false);
         c.setUseCaches(false);
         c.setRequestMethod(method);
@@ -102,10 +120,10 @@ final class Api {
         if (trust != null) trust.lastFingerprint = null;
         try {
             if (body != null) {
-                byte[] b = body.toString().getBytes("UTF-8");
+                byte[] b = body;
                 c.setDoOutput(true);
                 c.setFixedLengthStreamingMode(b.length);
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                c.setRequestProperty("Content-Type", contentType);
                 OutputStream os = c.getOutputStream();
                 os.write(b);
                 os.close();

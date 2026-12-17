@@ -1,0 +1,27 @@
+-- บันทึก Dimension: น้ำหนักและขนาดของกล่อง + ลิงก์รูปใน Google Drive (ยิงกล่องเดิมซ้ำ = บันทึกทับแถวเดิม)
+CREATE TABLE IF NOT EXISTS dimensions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  box_no VARCHAR(255) NOT NULL COMMENT 'เก็บเลขกล่อง แสดงในระบบว่า Box No',
+  weight FLOAT NOT NULL COMMENT 'เก็บน้ำหนัก(กก) แสดงในระบบว่า Weight',
+  length FLOAT NOT NULL COMMENT 'เก็บความยาว(ซม) แสดงในระบบว่า Length',
+  width FLOAT NOT NULL COMMENT 'เก็บความกว้าง(ซม) แสดงในระบบว่า Width',
+  height FLOAT NOT NULL COMMENT 'เก็บความสูง(ซม) แสดงในระบบว่า Height',
+  img_url VARCHAR(255) NULL COMMENT 'เก็บ link สำหรับ link รูปภาพที่ถูก share มาจาก google drive',
+  img_name VARCHAR(255) NULL COMMENT 'ชื่อไฟล์ใน Google Drive: YYYYMMDD_เลขกล่อง.jpg',
+  drive_file_id VARCHAR(128) NULL,
+  photo_file VARCHAR(255) NULL COMMENT 'รูปที่รอ upload บน server (ลบเมื่อ upload เสร็จ)',
+  rev INT NOT NULL DEFAULT 1 COMMENT 'เพิ่มทุกครั้งที่บันทึกทับ',
+  upload_status ENUM('pending','done','error') NOT NULL DEFAULT 'pending',
+  upload_error VARCHAR(500) NULL,
+  upload_tries INT NOT NULL DEFAULT 0,
+  next_try_at TIMESTAMP NULL,
+  uploaded_at TIMESTAMP NULL,
+  source ENUM('web','android') NOT NULL DEFAULT 'web',
+  created_by INT NULL,
+  updated_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_box (box_no),
+  INDEX idx_updated (updated_at, id),
+  INDEX idx_upload (upload_status, next_try_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

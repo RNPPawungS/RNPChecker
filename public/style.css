@@ -399,3 +399,41 @@ details summary{cursor:pointer}
 .keep span{display:flex;flex-direction:column}.keep small{color:var(--muted);font-size:12px}
 .keepf .btn svg{width:17px;height:17px}
 @media (max-width:520px){.mgrid{grid-template-columns:1fr}.keeps{grid-template-columns:1fr 1fr}.mkv{grid-template-columns:1fr}.mkv dd{text-align:left;margin-bottom:4px}}
+
+/* ---------- บันทึก Dimension (Checker tab 3) + Manage Data › ชั่งน้ำหนัก ---------- */
+.flash.warn{background:var(--warn-50);color:var(--warn);border-color:#fde68a}.flash.info{background:var(--info-50);color:var(--info);border-color:#bfdbfe}
+.dimgrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px}
+.dimgrid.rev{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+@media(max-width:900px){.dimgrid,.dimgrid.rev{grid-template-columns:minmax(0,1fr)}}
+.dsteps{display:grid;gap:12px}
+.dfld{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:center}
+.dfld > span{font-weight:600;color:var(--ink2)}
+.dfld > span i{display:block;font-style:normal;font-weight:400;color:var(--muted);font-size:13px}
+.dfld > span i.n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--line2);font-size:13px;margin-right:8px;color:var(--ink2)}
+.dfld.cur > span i.n{background:var(--pri);color:#fff}
+.dfld input{font-family:var(--mono);font-size:22px;font-weight:600;padding:12px 14px;border-width:2px;border-radius:12px;width:100%;min-width:0}
+.dfld input.done{border-color:#86efac;background:#f0fdf4}
+.dfld input:focus{border-color:var(--pri);background:#fffafa}
+@media(max-width:560px){.dfld{grid-template-columns:minmax(0,1fr);gap:4px}}
+.dshot{border:2px dashed var(--line);border-radius:14px;min-height:220px;display:grid;place-items:center;background:#fafbfc;position:relative;overflow:hidden;text-align:center;padding:12px}
+.dshot img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0;background:#0f172a}
+.dshot .fn{position:absolute;left:10px;bottom:10px;background:rgba(15,23,42,.8);color:#fff;font-family:var(--mono);font-size:13px;padding:4px 10px;border-radius:8px;z-index:1}
+.dshot.cur{border-color:var(--pri);background:#fffafa}
+.dacts{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.dacts .btn{min-height:44px}
+.dbig{font-size:17px;padding:12px 26px;flex:1}
+.dq{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.dq li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line2);border-radius:12px;padding:8px 10px}
+.dq img{width:44px;height:44px;object-fit:cover;border-radius:8px}
+.dq b{font-family:var(--mono);display:block}
+.dq small{display:block;font-size:12px;color:var(--warn);overflow-wrap:anywhere}
+.dq li.s-done .bar2 i{background:#16a34a}.dq li.s-error .bar2 i,.dq li.s-net .bar2 i{background:#f59e0b}
+.bar2{height:6px;border-radius:9px;background:var(--line2);overflow:hidden;margin-top:4px}.bar2 i{display:block;height:100%;background:var(--info);transition:width .3s}
+.tag.up{background:var(--info-50);color:var(--info)}
+.dtoasts{position:fixed;top:14px;right:14px;z-index:90;display:grid;gap:8px;width:min(340px,calc(100vw - 28px))}
+.dtoast{background:#fff;border:1px solid #bbf7d0;border-left:5px solid #16a34a;border-radius:12px;box-shadow:var(--sh-lg);padding:10px 14px;font-size:14px;animation:dtin .25s ease-out}
+.dtoast b{display:block;color:var(--ok)}.dtoast span{display:block;overflow-wrap:anywhere;color:var(--ink2)}.dtoast a{font-weight:600;font-size:13px}
+.dtoast.info{border-color:#bfdbfe;border-left-color:var(--info)}.dtoast.info b{color:var(--info)}
+@keyframes dtin{from{transform:translateY(-8px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.dtoast{animation:none}.bar2 i{transition:none}}
+.thumb{width:48px;height:48px;object-fit:cover;border-radius:8px;display:block;background:var(--line2)}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}

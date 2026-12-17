@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.rnpexpress.checker"
-    android:versionCode="13"
-    android:versionName="1.3.6">
+    android:versionCode="14"
+    android:versionName="1.4.0">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
 
@@ -35,5 +35,11 @@
                 <data android:scheme="rnpchecker" android:host="auth" />
             </intent-filter>
         </activity>
+        <!-- บันทึก Dimension: the camera app writes the box photo into files/dim/ through this provider -->
+        <provider
+            android:name=".PhotoProvider"
+            android:authorities="com.rnpexpress.checker.photos"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
