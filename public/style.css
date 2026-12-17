@@ -460,3 +460,11 @@ dialog.mapdlg h3{display:flex;align-items:center;gap:8px;margin:0}dialog.mapdlg 
 .mapscroll th{position:sticky;top:0;background:var(--card)}
 tr.mapok td:nth-child(2),tr.mapok td:nth-child(n+4){background:#ecfdf3}
 @media (max-width:640px){.mapsum{grid-template-columns:1fr}}
+/* ชั่งน้ำหนัก: search, dates, status and the 4 buttons on one line (wraps only on narrow screens) */
+@media (min-width:1100px){
+  .dimfilters{flex-wrap:nowrap;gap:8px}
+  .dimfilters input[name=q]{min-width:120px}
+  .dimfilters label{flex:none;white-space:nowrap}.dimfilters label input{width:118px}
+  .dimfilters select{width:auto;flex:none}
+  .dimfilters .btn{flex:none;white-space:nowrap;padding-left:12px;padding-right:12px}
+}

@@ -462,9 +462,9 @@ const EN = {
   "ลบข้อมูลชั่งน้ำหนัก": "Delete weighing records",
   "ส่งออก Excel (ชั่งน้ำหนัก)": "Export Excel (weighing)",
   "บันทึกทับข้อมูลเดิม": "overwrote the old record",
-  // ชั่งน้ำหนัก › Map ไฟล์น้ำหนัก (dimmap.js)
+  // ชั่งน้ำหนัก › Map ไฟล์ Dimension (dimmap.js)
   "ปิด": "Close",
-  "Map ไฟล์น้ำหนัก": "Map weight file",
+  "Map ไฟล์ Dimension": "Map dimension file",
   "เลือกไฟล์ Excel (.xlsx) ที่มีคอลัมน์ Box No ระบบจะเติม Weight, Length, Width, Height ของกล่องที่มีในระบบ และระบายสีเขียว แล้วให้ดาวน์โหลดไฟล์ _mapped": "Choose an Excel file (.xlsx) with a Box No column. For the boxes saved in the system, Weight, Length, Width and Height are filled in and coloured green, then you can download the _mapped file.",
   "เริ่ม Map": "Start mapping",
   "แสดงเฉพาะที่ไม่พบในระบบ": "Show only boxes not in the system",

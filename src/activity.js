@@ -24,7 +24,7 @@ const ACTIONS = {
   dim_edit: ['data', 'แก้ไขข้อมูลชั่งน้ำหนัก'],
   dim_delete: ['data', 'ลบข้อมูลชั่งน้ำหนัก'],
   dim_export: ['file', 'ส่งออก Excel (ชั่งน้ำหนัก)'],
-  dim_map: ['file', 'Map ไฟล์น้ำหนัก'],
+  dim_map: ['file', 'Map ไฟล์ Dimension'],
   log_keep: ['maint', 'ตั้งค่าเก็บ log'],
   log_purge: ['maint', 'Purge log'],
 };
