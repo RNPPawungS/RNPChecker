@@ -351,7 +351,6 @@ public class MainActivity extends Activity {
         tabs.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
         tabs.addView(tabButton("2. Cross Ref Check", "cross"), new LinearLayout.LayoutParams(0, -1, 1));
         page.addView(tabs);
-        page.addView(dateBar());
 
         LinearLayout input = card();
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, -2);
@@ -406,67 +405,6 @@ public class MainActivity extends Activity {
         root.addView(alertFrame, new FrameLayout.LayoutParams(-1, -1));
         refocus();
         refreshLogs(0);
-    }
-
-    // ---- Operation Date: every check searches only this date. Defaults to today; a date picked on an earlier day resets.
-    private Button dateBtn;
-
-    private static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
-
-    private String opDate() {
-        String d = prefs.getString("opDate", "");
-        if (d.isEmpty() || !today().equals(prefs.getString("opDateSetOn", ""))) return today();
-        return d;
-    }
-
-    private void setOpDate(String ymd) {
-        prefs.edit().putString("opDate", ymd).putString("opDateSetOn", today()).apply();
-        styleDateBtn();
-        refocus();
-    }
-
-    private void styleDateBtn() {
-        String d = opDate();
-        boolean isToday = d.equals(today());
-        dateBtn.setText(d.substring(8, 10) + "/" + d.substring(5, 7) + "/" + d.substring(0, 4) + " ▾");
-        dateBtn.setTextColor(isToday ? INK : 0xFF92400E);
-        dateBtn.setBackground(pressable(isToday ? Color.WHITE : 0xFFFEF3C7, 0xFFE5E7EB, isToday ? 0xFFD1D5DB : NF, dp(8)));
-    }
-
-    private View dateBar() {
-        LinearLayout bar = hbox();
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(12), dp(8), dp(8), 0);
-        bar.addView(text("Operation Date", 14, INK, true), new LinearLayout.LayoutParams(-2, -2));
-        dateBtn = button("", Color.WHITE, INK, true);
-        dateBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        dateBtn.setTextSize(16);
-        dateBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                String d = opDate();
-                android.app.DatePickerDialog dp = new android.app.DatePickerDialog(MainActivity.this, new android.app.DatePickerDialog.OnDateSetListener() {
-                    @Override public void onDateSet(android.widget.DatePicker view, int y, int m, int day) {
-                        setOpDate(String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, day));
-                    }
-                }, Integer.parseInt(d.substring(0, 4)), Integer.parseInt(d.substring(5, 7)) - 1, Integer.parseInt(d.substring(8, 10)));
-                dp.setOnDismissListener(new DialogInterface.OnDismissListener() {
-                    @Override public void onDismiss(DialogInterface x) { refocus(); }
-                });
-                dp.show();
-            }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1);
-        lp.leftMargin = dp(8);
-        bar.addView(dateBtn, lp);
-        Button now = chip("วันนี้", false);
-        now.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setOpDate(today()); }
-        });
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(dp(64), dp(44));
-        np.leftMargin = dp(6);
-        bar.addView(now, np);
-        styleDateBtn();
-        return bar;
     }
 
     private View tabButton(String label, final String key) {
@@ -665,7 +603,6 @@ public class MainActivity extends Activity {
 
     private void doRef(final String q) {
         final String type = prefs.getString("refType", "auto");
-        final String day = opDate();
         final String at = checkTime(); // the moment of the scan (the request may wait in the queue)
         startWait(pairs("เลขที่ยิง", Scan.show(q), "hl"));
         if (listIsBox) { listIsBox = false; refreshLogs(0); }
@@ -675,7 +612,6 @@ public class MainActivity extends Activity {
                     JSONObject body = new JSONObject();
                     body.put("q", q);
                     body.put("type", type);
-                    body.put("date", day);
                     body.put("check_time", at);
                     final JSONObject d = api.post("/api/checker/ref", body);
                     ui.post(new Runnable() { @Override public void run() { showRef(q, d); } });
@@ -728,7 +664,6 @@ public class MainActivity extends Activity {
 
     /** Cross Ref Check: the server says which field the scan is and checks the set once every field is in. */
     private void doScan(final String q) {
-        final String day = opDate();
         final int pts = points();
         final String at = checkTime();
         net.execute(new Runnable() {
@@ -743,7 +678,6 @@ public class MainActivity extends Activity {
                     }
                     body.put("points", pts);
                     body.put("q", q);
-                    body.put("date", day);
                     body.put("check_time", at);
                     final JSONObject d = api.post("/api/checker/scan", body);
                     JSONObject set = d.optJSONObject("set");

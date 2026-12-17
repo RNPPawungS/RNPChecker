@@ -6,6 +6,7 @@
 //   "^" prefix / suffix           ^3867497060^        -> 3867497060
 //   AIM symbology identifier      ]C03867497060       -> 3867497060   (]C0 Code 128, ]A0 Code 39, ]F0 Codabar, ]E0 EAN, ]Q1 QR ...)
 //   control characters            STX/ETX, GS (GS1 FNC1), CR/LF/TAB, zero-width spaces
+//   spaces                        3867 497060 / " 3867497060 "  -> 3867497060   (also inside the number; scans, uploads and the Google Sheet)
 // They can come together (^]F0D3867497060D^), and a scanner typing through a Thai (Kedmanee) keyboard layout
 // sends Thai letters instead of the English keys (ฏ-คุึภตึจุจฏ = D3867497060D).
 //
@@ -27,10 +28,11 @@ const fixLayout = (s) => (/[\u0E00-\u0E7F]/.test(s) ? [...s].map((c) => TH[c] ??
 
 const CONTROL = /[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF]/g;
 const AIM = /^\][A-Za-z][0-9A-Za-z]/;
+const SPACE = /\s+/g; // any space, also no-break / full-width: never part of a scanned number
 
-/** Removes the characters that are never part of a number (everything except the Codabar letters). */
+/** Removes the characters that are never part of a number (everything except the Codabar letters), every space included. */
 function strip(v) {
-  let s = String(v ?? '').replace(CONTROL, '').trim();
+  let s = String(v ?? '').replace(CONTROL, '').replace(SPACE, '');
   for (let prev = null; s !== prev;) {
     prev = s;
     s = s.replace(AIM, '').replace(/\*/g, '').replace(/^\^+|\^+$/g, '').trim();
@@ -38,8 +40,8 @@ function strip(v) {
   return s;
 }
 
-/** A scan: Thai keyboard layout fixed, extra characters removed, at most 64 characters. */
-const clean = (v) => strip(fixLayout(String(v ?? '').trim())).slice(0, 64);
+/** A scan: Thai keyboard layout fixed, extra characters and every space removed, at most 64 characters. */
+const clean = (v) => strip(fixLayout(String(v ?? ''))).slice(0, 64);
 
 /** The number inside Codabar start/stop letters, or null. */
 const codabar = (s) => { const m = /^[A-DTNE](\d+)[A-DTNE]$/i.exec(String(s ?? '')); return m ? m[1] : null; };
