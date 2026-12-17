@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
     private LinearLayout slots;
     private TextView slotHint, counts, listTitle, soundBtn, kbBtn;
     private FrameLayout resultBox;
+    private ScrollView resultScroll;
     private ListView list;
     private final RowAdapter adapter = new RowAdapter();
     private boolean listIsBox;
@@ -345,10 +346,10 @@ public class MainActivity extends Activity {
         // tabs
         LinearLayout tabs = hbox();
         tabs.setPadding(dp(8), dp(8), dp(8), 0);
-        tabs.addView(tabButton("1. Ref Check", "ref"), new LinearLayout.LayoutParams(0, dp(48), 1));
+        tabs.addView(tabButton("1. Ref Check", "ref"), new LinearLayout.LayoutParams(0, -1, 1));
         View gap = new View(this);
         tabs.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-        tabs.addView(tabButton("2. Cross Ref Check", "cross"), new LinearLayout.LayoutParams(0, dp(48), 1));
+        tabs.addView(tabButton("2. Cross Ref Check", "cross"), new LinearLayout.LayoutParams(0, -1, 1));
         page.addView(tabs);
         page.addView(dateBar());
 
@@ -361,10 +362,24 @@ public class MainActivity extends Activity {
         if (tab.equals("ref")) buildRef(input); else buildCross(input);
         page.addView(input);
 
+        // the result panel scrolls inside the space left on screen (large font / long message must not be cut off at the bottom);
+        // keeps room for the history title below it
+        resultScroll = new ScrollView(this) {
+            @Override protected void onMeasure(int w, int h) {
+                int mode = MeasureSpec.getMode(h), size = MeasureSpec.getSize(h);
+                if (mode != MeasureSpec.UNSPECIFIED) h = MeasureSpec.makeMeasureSpec(Math.max(dp(80), size - dp(36)), MeasureSpec.AT_MOST);
+                super.onMeasure(w, h);
+            }
+        };
+        resultScroll.setFillViewport(false);
+        resultScroll.setVerticalScrollBarEnabled(true);
+        resultScroll.setScrollbarFadingEnabled(false);
+        resultScroll.setFocusable(false);
         resultBox = new FrameLayout(this);
+        resultScroll.addView(resultBox, new FrameLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
         rp.setMargins(dp(8), dp(8), dp(8), 0);
-        page.addView(resultBox, rp);
+        page.addView(resultScroll, rp);
         renderIdle();
 
         counts = text("", 14, INK, true);
@@ -458,6 +473,9 @@ public class MainActivity extends Activity {
         boolean on = tab.equals(key);
         Button b = button(label, on ? PRI : Color.WHITE, on ? Color.WHITE : INK, !on);
         b.setTextSize(16);
+        b.setMinHeight(dp(48));
+        b.setMinimumHeight(dp(48));
+        b.setPadding(dp(6), dp(4), dp(6), dp(4));
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (tab.equals(key)) { refocus(); return; }
@@ -1016,6 +1034,7 @@ public class MainActivity extends Activity {
 
         resultBox.removeAllViews();
         resultBox.addView(v);
+        resultScroll.scrollTo(0, 0);
         if (cls == R_WAIT) { stopAlert(); return; }
         if (summary != null) lastSummary = summary;
         v.setScaleX(.96f); v.setScaleY(.96f);
