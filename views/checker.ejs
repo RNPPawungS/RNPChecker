@@ -146,7 +146,7 @@
   }
   // the number to show while checking: same cleaning as the server (src/barcode.js) without the Thai keyboard fix
   function strip(v) {
-    var s = String(v || '').replace(/[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF]/g, '').trim(), prev;
+    var s = String(v || '').replace(/[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF]|\s+/g, ''), prev;
     do { prev = s; s = s.replace(/^\][A-Za-z][0-9A-Za-z]/, '').replace(/\*/g, '').replace(/^\^+|\^+$/g, '').trim(); } while (s !== prev);
     var m = /^[A-DTNE](\d+)[A-DTNE]$/i.exec(s);
     return m ? m[1] : s;

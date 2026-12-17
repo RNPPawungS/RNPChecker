@@ -93,13 +93,15 @@ final class Scan {
     //   Code 39 *3867497060*, ^3867497060^, Codabar D3867497060D (A-D, T N E), AIM IDs ]C0 ]F0 ...,
     //   control characters (STX/ETX, GS, CR/LF/TAB) and zero-width spaces, also combined (^]F0D3867497060D^).
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cntrl}\\u200B-\\u200D\\u2060\\uFEFF]");
+    // any space, also inside the number and no-break / full-width spaces (3867 497060 -> 3867497060)
+    private static final Pattern SPACE = Pattern.compile("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]+");
     private static final Pattern AIM = Pattern.compile("^\\][A-Za-z][0-9A-Za-z]");
     private static final Pattern CODABAR = Pattern.compile("^[A-DTNE](\\d+)[A-DTNE]$", Pattern.CASE_INSENSITIVE);
 
     /** Thai layout fixed and extra characters removed. Codabar letters are kept: the server tries them first. */
     static String clean(String v) {
         if (v == null) return "";
-        String s = CONTROL.matcher(fixLayout(v.trim())).replaceAll("").trim();
+        String s = CONTROL.matcher(SPACE.matcher(fixLayout(v)).replaceAll("")).replaceAll("");
         for (String prev = null; !s.equals(prev); ) {
             prev = s;
             s = AIM.matcher(s).replaceFirst("").replace("*", "").replaceAll("^\\^+|\\^+$", "").trim();
