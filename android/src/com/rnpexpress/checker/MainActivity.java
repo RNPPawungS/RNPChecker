@@ -346,12 +346,13 @@ public class MainActivity extends Activity {
         // tabs
         LinearLayout tabs = hbox();
         tabs.setPadding(dp(8), dp(8), dp(8), 0);
-        // no baseline alignment: when one label wraps to 2 lines (large font) the other button must not be pushed down and cut off
+        // Both buttons MATCH_PARENT and no other child: LinearLayout then makes them as tall as the taller one (a label may wrap
+        // to 2 lines with a large font). A child of another height (the old 1px gap View) made the row 1px tall in 1.3.1-1.3.4.
         tabs.setBaselineAligned(false);
         tabs.addView(tabButton("1. Ref Check", "ref"), new LinearLayout.LayoutParams(0, -1, 1));
-        View gap = new View(this);
-        tabs.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-        tabs.addView(tabButton("2. Cross Ref Check", "cross"), new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
+        cp.leftMargin = dp(8);
+        tabs.addView(tabButton("2. Cross Ref Check", "cross"), cp);
         page.addView(tabs);
 
         LinearLayout input = card();
