@@ -78,6 +78,9 @@ module.exports = function dimmap(app, { db, auth, log }) {
       send({ step: 'read', state: 'run', msg: t('กำลังอ่านไฟล์ {file} ({kb} KB)', { file, kb: (req.file.size / 1024).toFixed(1) }) });
       const wb = new ExcelJS.Workbook();
       try { await wb.xlsx.load(req.file.buffer); } catch (e) { console.error('dimension map read', e.message); throw new Error(t('อ่านไฟล์ Excel ไม่ได้ ไฟล์อาจเสียหรือไม่ใช่ .xlsx')); }
+      // a file without xl/theme (exported by other systems): ExcelJS would still link theme1.xml without writing it,
+      // and Excel then asks to repair the file ("Removed Records: Document Theme"); let it write its default theme
+      if (!wb._themes || !Object.keys(wb._themes).length) wb._themes = undefined;
       // the first sheet that has a Box No header
       let ws = null; let head = null;
       for (const s of wb.worksheets) { const h = findHeader(s); if (h) { ws = s; head = h; break; } }
