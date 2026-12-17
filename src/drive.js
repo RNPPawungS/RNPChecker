@@ -20,6 +20,62 @@ function config() {
 }
 const enabled = () => { const c = config(); return !!(c.folder && c.keyFile); };
 
+// ---------- live status ("Google Drive API Status" in the header, next to the Google Sheet and Android API Status) ----------
+// The folder is looked up every CHECK_MS in the background (API on, access, Shared Drive or not); every upload and delete
+// counts too. dimension.js reports the upload queue (photos waiting on the server) and the uploads running now.
+const CHECK_MS = 60 * 1000;
+const st = {
+  checkAt: 0, checking: false, folder: null, checkError: null, // folder: { name, shared } from the last check
+  upOkAt: 0, upErrAt: 0, upError: null,                         // latest upload / delete that worked / failed
+  queue: { pending: 0, failed: 0, running: 0 },
+};
+const okNow = () => {
+  st.upOkAt = Date.now();
+  if (st.folder && !st.folder.shared) st.checkError = null; // My Drive, but the upload worked after all
+};
+const failNow = (e) => { st.upErrAt = Date.now(); st.upError = String(e.message || e).slice(0, 300); };
+
+async function check() {
+  const c = config();
+  if (!enabled() || st.checking) return;
+  st.checking = true;
+  let err = null;
+  try {
+    const f = await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(c.folder)}?supportsAllDrives=true&fields=id,name,driveId,trashed,capabilities(canAddChildren)`);
+    st.folder = { name: f.name, shared: !!f.driveId };
+    if (f.trashed) err = 'folder ใน Google Drive ถูกย้ายไปถังขยะ';
+    else if (f.capabilities && f.capabilities.canAddChildren === false) err = 'service account ไม่มีสิทธิ์เพิ่มไฟล์ใน folder (ต้องเป็น Content manager หรือ Editor)';
+    else if (!f.driveId) err = 'folder อยู่ใน My Drive: service account upload ไม่ได้ ต้องใช้ folder ใน Shared Drive';
+  } catch (e) { err = String(e.message || e).slice(0, 300); st.folder = null; }
+  st.checkError = err;
+  st.checkAt = Date.now();
+  st.checking = false;
+}
+
+/**
+ * For the header: off = not set up, wait = not checked yet, busy = uploading, ok, error = the folder check failed or the
+ * latest upload failed (until an upload works again).
+ */
+function live() {
+  const on = enabled();
+  if (on && Date.now() - st.checkAt > CHECK_MS) check();
+  const now = Date.now();
+  const ago = (t) => (t ? Math.max(0, Math.round((now - t) / 1000)) : null);
+  const upFailing = st.upErrAt > st.upOkAt;
+  let state = 'ok';
+  if (!on) state = 'off';
+  else if (st.checkError) state = 'error';
+  else if (upFailing) state = 'error';
+  else if (!st.checkAt) state = 'wait';
+  else if (st.queue.running) state = 'busy';
+  return {
+    state, error: state !== 'error' ? null : st.checkError || st.upError,
+    okAgo: ago(st.upOkAt), checkAgo: st.checkError ? null : ago(st.checkAt),
+    folder: st.folder?.name || null, shared: st.folder ? st.folder.shared : null, ...st.queue,
+  };
+}
+function setQueue(q) { Object.assign(st.queue, q); }
+
 async function call(url, opts = {}) {
   const c = config();
   const r = await fetch(url, {
@@ -32,8 +88,10 @@ async function call(url, opts = {}) {
   if (!r.ok) {
     const msg = j.error?.message || r.statusText;
     const quota = /storage quota/i.test(msg);
+    const off = /has not been used|is disabled|SERVICE_DISABLED/i.test(msg);
     const e = new Error(quota
       ? `Google Drive: service account ไม่มีพื้นที่เก็บไฟล์ใน My Drive ให้ย้าย folder ไปไว้ใน Shared Drive (${msg})`
+      : off ? `Google Drive API ยังไม่ได้เปิดใน Google Cloud project ของ service account: ${msg}`
       : r.status === 403 || r.status === 404
         ? `เข้าถึง folder ใน Google Drive ไม่ได้ (${r.status}): ${msg} (แชร์ folder ให้ service account เป็น Editor หรือยัง?)`
         : `Google Drive ตอบกลับผิดพลาด (${r.status}): ${msg}`);
@@ -53,9 +111,13 @@ async function upload(name, buf) {
     buf,
     Buffer.from(`\r\n--${b}--`),
   ]);
-  const f = await call('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', {
-    method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body,
-  });
+  let f;
+  try {
+    f = await call('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', {
+      method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body,
+    });
+  } catch (e) { failNow(e); throw e; }
+  okNow();
   if (c.share) {
     // "anyone with the link can view", so the link opens for everyone; a domain may forbid it (the file then keeps the folder's sharing)
     await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(f.id)}/permissions?supportsAllDrives=true`, {
@@ -76,12 +138,14 @@ async function remove(id) {
     await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
     });
+    okNow();
     return true;
   } catch (e) {
     if (e.status === 404) return true;
+    failNow(e);
     console.error('drive delete', id, e.message);
     return false;
   }
 }
 
-module.exports = { enabled, upload, remove, config };
+module.exports = { enabled, upload, remove, config, live, setQueue, check };

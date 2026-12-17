@@ -313,6 +313,11 @@ details summary{cursor:pointer}
 @media (prefers-reduced-motion:reduce){.sheetlive .dot{animation:none!important}}
 @media (max-width:379px){.sheetlive .age{display:none}} /* very narrow phones: label + state only (details in the tooltip) */
 .top.live ~ main.wrap{padding-top:40px}
+/* three statuses need ~950px side by side: below that they stack */
+@media (max-width:1060px){
+  .livebar{flex-direction:column}.sheetlive + .sheetlive{border-left:0;border-top:1px solid var(--line)}
+  .top.live ~ main.wrap{padding-top:84px}
+}
 
 /* ---------- flatpickr ---------- */
 .flatpickr-calendar{font-family:var(--font);border-radius:14px!important;box-shadow:var(--sh-lg)!important;border:1px solid var(--line)}
@@ -335,10 +340,8 @@ details summary{cursor:pointer}
   .lang{margin-left:auto}.me .who{display:none}
 }
 @media (max-width:700px){
-  .wrap{padding:0 14px}main.wrap{padding-top:16px}.top.live ~ main.wrap{padding-top:36px}
+  .wrap{padding:0 14px}main.wrap{padding-top:16px}.top.live ~ main.wrap{padding-top:80px}
   .sheetlive{font-size:12px;padding:2px 12px 3px}
-  .livebar{flex-direction:column}.sheetlive + .sheetlive{border-left:0;border-top:1px solid var(--line)}
-  .top.live ~ main.wrap{padding-top:58px}
   h1{font-size:22px}.hello{padding:20px}.hello h1{font-size:22px}
   .card{padding:16px}
   .rpanel{flex-direction:column;align-items:flex-start;padding:20px}.rpanel .ricon svg{width:76px;height:76px}.rpanel .rtitle{font-size:44px}
