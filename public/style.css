@@ -16,7 +16,7 @@ body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);font
 a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
 h1{font-size:26px;font-weight:700;letter-spacing:-.01em;margin:4px 0 20px}
 h2{font-size:20px;font-weight:700;margin:0 0 8px}h3{font-size:16px;font-weight:600;margin:0 0 12px}
-.wrap{max-width:1240px;margin:0 auto;padding:0 20px}main.wrap{padding-top:24px;padding-bottom:56px}
+.wrap{width:max(70%, min(1240px, 100%));margin:0 auto;padding:0 20px} /* 70% of the screen width, never narrower than 1240px (or the whole screen on a small one) */main.wrap{padding-top:24px;padding-bottom:56px}
 ::selection{background:var(--pri-100)}
 
 /* ---------- header ---------- */
@@ -322,7 +322,7 @@ details summary{cursor:pointer}
 /* ---------- responsive ---------- */
 /* header: the admin menu has 6 items and must never be cut off. The header may be wider than the page (1440px);
    below that the name / email is hidden (the avatar shows them as a tooltip); below 1150px the menu gets its own row */
-.top > .wrap{max-width:1440px}
+.top > .wrap{width:max(70%, min(1440px, 100%))}
 @media (max-width:1479px){.me .who{display:none}}
 @media (max-width:1150px){
   .bar{flex-wrap:wrap;gap:10px 14px;padding:10px 0}
@@ -438,6 +438,3 @@ details summary{cursor:pointer}
 .thumb{width:48px;height:48px;object-fit:cover;border-radius:8px;display:block;background:var(--line2)}
 td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 
-/* จัดการข้อมูล (/data, /data/dimension, /upload): 80% of the screen width, centred; never narrower than the other pages
-   (1240px, or the whole screen on a small one) */
-main.wrap.wide,.wrap.wide{max-width:none;width:max(80%, min(1240px, 100%))}
