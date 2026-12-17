@@ -65,11 +65,23 @@ async function upload(name, buf) {
   return { id: f.id, url: `https://drive.google.com/file/d/${f.id}/view?usp=sharing` };
 }
 
-/** Deletes a file (an overwritten or deleted box's old photo). Never throws. */
+/**
+ * Takes a photo out of the folder (a deleted box, or the old photo of an overwritten box): moved to the Drive trash, which a
+ * "Content manager" of a Shared Drive may do (deleting for good needs "Manager"); Drive empties the trash after 30 days.
+ * A file already gone counts as removed. Returns true when it is out of the folder; never throws.
+ */
 async function remove(id) {
-  if (!id || !enabled()) return;
-  await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true`, { method: 'DELETE' })
-    .catch((e) => console.error('drive delete', id, e.message));
+  if (!id || !enabled()) return !id;
+  try {
+    await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
+    });
+    return true;
+  } catch (e) {
+    if (e.status === 404) return true;
+    console.error('drive delete', id, e.message);
+    return false;
+  }
 }
 
 module.exports = { enabled, upload, remove, config };

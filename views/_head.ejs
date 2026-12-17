@@ -18,8 +18,9 @@
 <% const langSwitch = function () { %><div class="lang" role="group" aria-label="<%= t('ภาษา') %>">
   <% langs.forEach(function (l) { %><a href="/lang/<%= l[0] %>" class="<%= lang === l[0] ? 'on' : '' %>" title="<%= l[1] %>" aria-label="<%= l[1] %>" lang="<%= l[2] %>"<%- lang === l[0] ? ' aria-current="true"' : '' %>><%- flag[l[0]] %></a><% }) %>
 </div><% } %>
+<% const wide = /^\/(data|upload)(\/|$)/.test(path) ? ' wide' : ''; %>
 <% if (active) { const ls = liveStatus(); %>
-<header class="top live"><div class="wrap bar">
+<header class="top live"><div class="wrap bar<%= wide %>">
   <a class="brand" href="/"><span class="logo"><%- icon('box', 'style="color:#fff"') %></span><span>Packing<small>RNP Express</small></span></a>
   <nav>
     <% nav.forEach(function (n) { %><a href="<%= n[0] %>" class="<%= on(n[0]) ? 'on' : '' %>"><%- icon(n[2]) %><%= n[1] %></a><% }) %>
@@ -94,5 +95,5 @@
 <% } else { %>
 <div class="lang-float"><% langSwitch() %></div>
 <% } %>
-<main class="wrap">
+<main class="wrap<%= wide %>">
 <% if (flash) { %><div class="flash <%= flash.type %>"><%= flash.msg %></div><% } %>

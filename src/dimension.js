@@ -227,12 +227,15 @@ module.exports = function dimension(app, { db, auth, log, dmy }) {
     if (ids.length) {
       const [gone] = await db.query('SELECT id, box_no, photo_file, drive_file_id FROM dimensions WHERE id IN (?)', [ids]);
       const [r] = await db.query('DELETE FROM dimensions WHERE id IN (?)', [ids]);
-      gone.forEach((g) => {
-        if (g.photo_file) fs.promises.unlink(path.join(DIR, g.photo_file)).catch(() => {});
-        drive.remove(g.drive_file_id);
-      });
-      flash(req, 'ok', req.t('ลบ {n} รายการแล้ว', { n: r.affectedRows }));
-      if (r.affectedRows) log(req, 'dim_delete', { n: r.affectedRows, boxes: gone.slice(0, 20).map((g) => g.box_no) });
+      // the photos go too: from the server (not uploaded yet) and from Google Drive
+      const left = [];
+      for (const g of gone) {
+        if (g.photo_file) await fs.promises.unlink(path.join(DIR, g.photo_file)).catch(() => {});
+        if (g.drive_file_id && !(await drive.remove(g.drive_file_id))) left.push(g.box_no);
+      }
+      flash(req, left.length ? 'error' : 'ok', req.t('ลบ {n} รายการแล้ว', { n: r.affectedRows })
+        + (left.length ? ' · ' + req.t('ลบรูปใน Google Drive ไม่ได้: {boxes} (ตรวจสิทธิ์ของ service account ใน Shared Drive)', { boxes: left.join(', ') }) : ''));
+      if (r.affectedRows) log(req, 'dim_delete', { n: r.affectedRows, boxes: gone.slice(0, 20).map((g) => g.box_no), photos_left: left.length ? left.slice(0, 20) : undefined });
     }
     back(req, res);
   });
