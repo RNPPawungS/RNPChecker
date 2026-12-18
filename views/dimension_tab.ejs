@@ -1,24 +1,24 @@
-<%# Checker tab "3. บันทึก Dimension" (dimension.js): Box No -> Weight -> Length -> Width -> Height (Enter moves on) -> photo -> save.
+<%# Checker tab "3. บันทึก Dimension" (dimension.js): 1 photo -> 2 Box No -> Weight -> Length -> Width -> Height (Enter moves on) -> 7 save.
     A save goes to the server in the background: the form is empty again at once for the next box, and the upload to
     Google Drive is followed in the queue with a notice at the top right when it is done. %>
 <div class="dimgrid">
   <div class="card">
-    <p class="muted" style="margin-top:0"><%= t('ยิงหรือพิมพ์แต่ละช่อง แล้วกด Enter เพื่อไปช่องถัดไป · ถ่ายรูป · กดบันทึก แล้วยิงกล่องถัดไปได้ทันที ระบบ upload รูปให้เองเบื้องหลัง') %></p>
+    <p class="muted" style="margin-top:0"><%= t('ถ่ายรูปกล่องก่อน · ยิงหรือพิมพ์แต่ละช่อง แล้วกด Enter เพื่อไปช่องถัดไป · กดบันทึก แล้วถ่ายรูปกล่องถัดไปได้ทันที ระบบ upload รูปให้เองเบื้องหลัง') %></p>
+    <h3>1. <%= t('ถ่ายรูปกล่อง') %></h3>
+    <div class="dshot" id="dShot"><div class="muted"><%= t('ยังไม่มีรูป') %><br><span class="sm"><%= t('กด "ถ่ายรูป" (มือถือเปิดกล้อง · คอมพิวเตอร์เลือกไฟล์)') %></span></div></div>
+    <input type="file" id="dFile" accept="image/*" capture="environment" hidden>
+    <div class="dacts"><button type="button" class="btn dbig" id="dCam">1. <%= t('ถ่ายรูป') %></button></div>
+  </div>
+  <div class="card">
     <form id="dForm" class="dsteps" autocomplete="off" onsubmit="return false">
-      <label class="dfld"><span><i class="n">1</i>Box No<i><%= t('เลขกล่อง') %></i></span><input id="dBox" class="scan" placeholder="<%= t('ยิง barcode / พิมพ์เลขกล่อง') %>" autofocus></label>
-      <label class="dfld"><span><i class="n">2</i>Weight<i><%= t('น้ำหนัก (กก.)') %></i></span><input id="dW" inputmode="decimal" placeholder="0.00"></label>
-      <label class="dfld"><span><i class="n">3</i>Length<i><%= t('ความยาว (ซม.)') %></i></span><input id="dL" inputmode="decimal" placeholder="0.00"></label>
-      <label class="dfld"><span><i class="n">4</i>Width<i><%= t('ความกว้าง (ซม.)') %></i></span><input id="dWd" inputmode="decimal" placeholder="0.00"></label>
-      <label class="dfld"><span><i class="n">5</i>Height<i><%= t('ความสูง (ซม.)') %></i></span><input id="dH" inputmode="decimal" placeholder="0.00"></label>
+      <label class="dfld"><span><i class="n">2</i>Box No<i><%= t('เลขกล่อง') %></i></span><input id="dBox" class="scan" placeholder="<%= t('ยิง barcode / พิมพ์เลขกล่อง') %>"></label>
+      <label class="dfld"><span><i class="n">3</i>Weight<i><%= t('น้ำหนัก (กก.)') %></i></span><input id="dW" inputmode="decimal" placeholder="0.00"></label>
+      <label class="dfld"><span><i class="n">4</i>Length<i><%= t('ความยาว (ซม.)') %></i></span><input id="dL" inputmode="decimal" placeholder="0.00"></label>
+      <label class="dfld"><span><i class="n">5</i>Width<i><%= t('ความกว้าง (ซม.)') %></i></span><input id="dWd" inputmode="decimal" placeholder="0.00"></label>
+      <label class="dfld"><span><i class="n">6</i>Height<i><%= t('ความสูง (ซม.)') %></i></span><input id="dH" inputmode="decimal" placeholder="0.00"></label>
     </form>
     <div class="flash warn" id="dDup" hidden style="margin:12px 0 0"></div>
     <div class="flash error" id="dErr" role="alert" hidden style="margin:12px 0 0"></div>
-  </div>
-  <div class="card">
-    <h3>6. <%= t('ถ่ายรูปกล่อง') %></h3>
-    <div class="dshot" id="dShot"><div class="muted"><%= t('ยังไม่มีรูป') %><br><span class="sm"><%= t('กด "ถ่ายรูป" (มือถือเปิดกล้อง · คอมพิวเตอร์เลือกไฟล์)') %></span></div></div>
-    <input type="file" id="dFile" accept="image/*" capture="environment" hidden>
-    <div class="dacts"><button type="button" class="btn ghost" id="dCam"><%= t('ถ่ายรูป') %></button></div>
     <div class="dacts"><button type="button" class="btn dbig" id="dSave">7. <%= t('บันทึก') %></button><button type="button" class="btn ghost" id="dClear"><%= t('ล้าง') %></button></div>
   </div>
 </div>
@@ -32,7 +32,7 @@
 <script>
 (function () {
   var L = <%- JSON.stringify({
-    need: t('กรุณากรอก {f}'), num: t('กรุณากรอกตัวเลขมากกว่า 0'), photo: t('กรุณาถ่ายรูปกล่อง'), noPhoto: t('ยังไม่มีรูป'),
+    need: t('กรุณากรอก {f}'), photoFirst: t('กรุณาถ่ายรูปกล่องก่อน (ขั้นตอนที่ 1)'), num: t('กรุณากรอกตัวเลขมากกว่า 0'), photo: t('กรุณาถ่ายรูปกล่อง'), noPhoto: t('ยังไม่มีรูป'),
     noPhotoHint: t('กด "ถ่ายรูป" (มือถือเปิดกล้อง · คอมพิวเตอร์เลือกไฟล์)'),
     dup: t('กล่อง {box} มีข้อมูลแล้ว ({w} kg · {l} × {wd} × {h} cm) บันทึกจะทับข้อมูลและรูปเดิม'),
     saved: t('บันทึกกล่อง {box} แล้ว'), savedOver: t('บันทึกทับกล่อง {box} แล้ว'), bg: t('กำลัง upload รูปเบื้องหลัง พร้อมยิงกล่องถัดไป'),
@@ -64,7 +64,7 @@
   }
   function mark() {
     ids.forEach(function (e) { e.classList.toggle('done', !!e.value.trim()); e.closest('.dfld').classList.toggle('cur', document.activeElement === e); });
-    $('dShot').classList.toggle('cur', !img && ids.every(function (e) { return e.value.trim(); }));
+    $('dShot').classList.toggle('cur', !img); // step 1 until a photo is taken
   }
   function showImg() {
     if (!img) { $('dShot').innerHTML = '<div class="muted">' + esc(L.noPhoto) + '<br><span class="sm">' + esc(L.noPhotoHint) + '</span></div>'; return; }
@@ -101,7 +101,8 @@
       if (i > 0) { var n = parseFloat(e.value.replace(',', '.')); if (!(n > 0)) { err(L.num); e.select(); beep(false); return; } e.value = f2(n); }
       err('');
       if (i === 0) checkDup();
-      if (i < 4) ids[i + 1].focus(); else if (!img) openCam(); else $('dSave').focus();
+      if (!img) { err(L.photoFirst); beep(false); openCam(); return; } // step 1 comes first: the photo, then the fields go on
+      if (i < 4) ids[i + 1].focus(); else $('dSave').focus();
     });
   });
   $('dCam').addEventListener('click', openCam);
@@ -118,15 +119,17 @@
     im.onerror = function () { URL.revokeObjectURL(u); setImg(f); };
     im.src = u;
   });
-  function setImg(b) { if (img) URL.revokeObjectURL(img.url); img = { blob: b, url: URL.createObjectURL(b) }; showImg(); mark(); $('dSave').focus(); }
-  function reset() { ids.forEach(function (e) { e.value = ''; }); img = null; showImg(); err(''); $('dDup').hidden = true; dupFor = ''; mark(); ids[0].focus(); }
+  // after the photo: the first field still empty (Box No for a new box), or Save when all are filled
+  function next() { var e = ids.filter(function (f) { return !f.value.trim(); })[0]; if (e) e.focus(); else $('dSave').focus(); mark(); }
+  function setImg(b) { if (img) URL.revokeObjectURL(img.url); img = { blob: b, url: URL.createObjectURL(b) }; showImg(); err(''); next(); }
+  function reset() { ids.forEach(function (e) { e.value = ''; }); img = null; showImg(); err(''); $('dDup').hidden = true; dupFor = ''; mark(); $('dCam').focus(); }
   $('dClear').addEventListener('click', reset);
   $('dSave').addEventListener('click', function () {
     var box = clean(ids[0].value);
+    if (!img) { err(L.photo); beep(false); openCam(); return; }
     if (!box) { err(fill(L.need, { f: 'Box No' })); ids[0].focus(); beep(false); return; }
     var v = ids.slice(1).map(function (e) { return parseFloat(e.value.replace(',', '.')); });
     for (var i = 0; i < 4; i++) if (!(v[i] > 0)) { err(fill(L.need, { f: NAMES[i + 1] })); ids[i + 1].focus(); beep(false); return; }
-    if (!img) { err(L.photo); beep(false); openCam(); return; }
     var fd = new FormData();
     fd.append('box_no', box); fd.append('weight', v[0]); fd.append('length', v[1]); fd.append('width', v[2]); fd.append('height', v[3]);
     fd.append('source', 'web'); fd.append('photo', img.blob, box + '.jpg');
@@ -210,6 +213,6 @@
   }
   $('dAll').addEventListener('change', loadToday);
   window.addEventListener('beforeunload', function (e) { if (queue.some(function (q) { return q.state === 'send' || q.state === 'net'; })) { e.preventDefault(); e.returnValue = ''; } });
-  loadToday(); mark(); ids[0].focus();
+  loadToday(); mark(); $('dCam').focus();
 })();
 </script>
