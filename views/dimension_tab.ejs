@@ -29,6 +29,13 @@
     <div class="scroll"><table><thead><tr><th><%= t('เวลา') %></th><th>Box No</th><th class="num">Weight</th><th class="num">L × W × H</th><th><%= t('รูป') %></th></tr></thead><tbody id="dToday"></tbody></table></div></div>
 </div>
 <div class="dtoasts" id="dToasts" aria-live="polite"></div>
+<%# step 6 (Height) Enter/Tab asks before saving: ตกลง has focus, so a second Enter saves %>
+<dialog id="dAsk"><form method="dialog" class="stack">
+  <h3><%= t('บันทึก?') %></h3>
+  <p class="mono" id="dAskSum" style="margin:0"></p>
+  <p class="muted sm" style="margin:0"><%= t('กด Enter = ตกลง · Esc = ยกเลิก') %></p>
+  <div class="row"><button class="btn" value="ok" id="dAskOk" autofocus><%= t('ตกลง') %></button><button class="btn ghost" value="cancel"><%= t('ยกเลิก') %></button></div>
+</form></dialog>
 <script>
 (function () {
   var L = <%- JSON.stringify({
@@ -102,7 +109,7 @@
       err('');
       if (i === 0) checkDup();
       if (!img) { err(L.photoFirst); beep(false); openCam(); return; } // step 1 comes first: the photo, then the fields go on
-      if (i < 4) ids[i + 1].focus(); else $('dSave').focus();
+      if (i < 4) ids[i + 1].focus(); else ask(); // step 6 done: "บันทึก?" with ตกลง selected
     });
   });
   $('dCam').addEventListener('click', openCam);
@@ -124,12 +131,23 @@
   function setImg(b) { if (img) URL.revokeObjectURL(img.url); img = { blob: b, url: URL.createObjectURL(b) }; showImg(); err(''); next(); }
   function reset() { ids.forEach(function (e) { e.value = ''; }); img = null; showImg(); err(''); $('dDup').hidden = true; dupFor = ''; mark(); $('dCam').focus(); }
   $('dClear').addEventListener('click', reset);
-  $('dSave').addEventListener('click', function () {
-    var box = clean(ids[0].value);
-    if (!img) { err(L.photo); beep(false); openCam(); return; }
-    if (!box) { err(fill(L.need, { f: 'Box No' })); ids[0].focus(); beep(false); return; }
+  // photo, Box No and the 4 numbers: null when one is missing (the message says which, and focus goes there)
+  function values() {
+    if (!img) { err(L.photo); beep(false); openCam(); return null; }
+    if (!clean(ids[0].value)) { err(fill(L.need, { f: 'Box No' })); ids[0].focus(); beep(false); return null; }
     var v = ids.slice(1).map(function (e) { return parseFloat(e.value.replace(',', '.')); });
-    for (var i = 0; i < 4; i++) if (!(v[i] > 0)) { err(fill(L.need, { f: NAMES[i + 1] })); ids[i + 1].focus(); beep(false); return; }
+    for (var i = 0; i < 4; i++) if (!(v[i] > 0)) { err(fill(L.need, { f: NAMES[i + 1] })); ids[i + 1].focus(); beep(false); return null; }
+    return v;
+  }
+  function ask() {
+    var v = values(); if (!v || $('dAsk').open) return;
+    $('dAskSum').textContent = 'Box No ' + clean(ids[0].value) + ' · ' + f2(v[0]) + ' kg · ' + f2(v[1]) + ' × ' + f2(v[2]) + ' × ' + f2(v[3]) + ' cm';
+    $('dAsk').returnValue = ''; $('dAsk').showModal(); $('dAskOk').focus();
+  }
+  $('dAsk').addEventListener('close', function () { if ($('dAsk').returnValue === 'ok') $('dSave').click(); else ids[4].focus(); });
+  $('dSave').addEventListener('click', function () {
+    var v = values(); if (!v) return;
+    var box = clean(ids[0].value);
     var fd = new FormData();
     fd.append('box_no', box); fd.append('weight', v[0]); fd.append('length', v[1]); fd.append('width', v[2]); fd.append('height', v[3]);
     fd.append('source', 'web'); fd.append('photo', img.blob, box + '.jpg');

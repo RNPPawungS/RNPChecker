@@ -231,6 +231,7 @@ public class MainActivity extends Activity {
             buzz(R_BAD);
             return;
         }
+        if (isDim() && dimAsking()) { buzz(R_BAD); return; } // answer "บันทึก?" first
         EditText t = isDim() ? dBox : activeField();
         t.setText(raw.replaceAll("[\\r\\n\\t]", "")); // a CR/LF suffix would make the field's text watcher submit a second time
         submit(t);
@@ -1281,10 +1282,7 @@ public class MainActivity extends Activity {
         dimMsg(null);
         if (dPhoto == null) { dimMsg("กรุณาถ่ายรูปกล่องก่อน (ขั้นตอนที่ 1)"); buzz(R_BAD); openCamera(); return; }
         if (i < 4) { focusField(dF[i + 1]); return; }
-        else {
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            imm.hideSoftInputFromWindow(e.getWindowToken(), 0);
-        }
+        dimAsk(); // step 6 done: ask "บันทึก?" (Enter = ตกลง)
     }
 
     private void checkDup(final String box) {
@@ -1378,15 +1376,64 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private void dimSave() {
-        if (dPhoto == null || !dPhoto.exists()) { dimMsg("กรุณาถ่ายรูปกล่อง"); buzz(R_BAD); openCamera(); return; }
-        String box = Scan.clean(dBox.getText().toString());
-        if (box.isEmpty()) { dimMsg("กรุณายิง Box No"); focusField(dBox); buzz(R_BAD); return; }
+    /** Photo, Box No and the 4 numbers are there: null when something is missing (the message says what, and focus goes there). */
+    private double[] dimValues() {
+        if (dPhoto == null || !dPhoto.exists()) { dimMsg("กรุณาถ่ายรูปกล่อง"); buzz(R_BAD); openCamera(); return null; }
+        if (Scan.clean(dBox.getText().toString()).isEmpty()) { dimMsg("กรุณายิง Box No"); focusField(dBox); buzz(R_BAD); return null; }
         double[] v = new double[4];
         for (int i = 0; i < 4; i++) {
             v[i] = parseNum(dF[i + 1].getText().toString());
-            if (!(v[i] > 0) || v[i] >= 100000) { dimMsg("กรุณากรอก " + D_NAMES[i + 1]); focusField(dF[i + 1]); buzz(R_BAD); return; }
+            if (!(v[i] > 0) || v[i] >= 100000) { dimMsg("กรุณากรอก " + D_NAMES[i + 1]); focusField(dF[i + 1]); buzz(R_BAD); return null; }
         }
+        return v;
+    }
+
+    private AlertDialog dAsk;
+
+    private boolean dimAsking() { return dAsk != null && dAsk.isShowing(); }
+
+    /**
+     * Enter or Tab on step 6 (Height): "บันทึก?" with ตกลง selected, so a second Enter saves at once; ยกเลิก goes back to Height.
+     * The Enter that opened the dialog sends its key-up to the dialog too: only a key that went down in the dialog confirms.
+     */
+    private void dimAsk() {
+        if (dimAsking()) return;
+        double[] v = dimValues();
+        if (v == null) return;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(dH.getWindowToken(), 0);
+        final boolean[] down = {false};
+        dAsk = new AlertDialog.Builder(this)
+                .setTitle("บันทึก?")
+                .setMessage("Box No " + Scan.clean(dBox.getText().toString()) + "\n" + DimQueue.num(v[0]) + " kg · "
+                        + DimQueue.num(v[1]) + " × " + DimQueue.num(v[2]) + " × " + DimQueue.num(v[3]) + " cm\n\nกด Enter = ตกลง")
+                .setPositiveButton("ตกลง", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { dimSave(); }
+                })
+                .setNegativeButton("ยกเลิก", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { focusField(dH); }
+                })
+                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override public void onCancel(DialogInterface d) { focusField(dH); }
+                })
+                .setOnKeyListener(new DialogInterface.OnKeyListener() {
+                    @Override public boolean onKey(DialogInterface d, int code, KeyEvent ev) {
+                        if (!isEnter(code)) return false;
+                        if (ev.getAction() == KeyEvent.ACTION_DOWN) { if (ev.getRepeatCount() == 0) down[0] = true; return true; }
+                        if (ev.getAction() == KeyEvent.ACTION_UP && down[0]) { down[0] = false; d.dismiss(); dimSave(); }
+                        return true;
+                    }
+                })
+                .create();
+        dAsk.show();
+        Button ok = dAsk.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (ok != null) { ok.setFocusableInTouchMode(true); ok.requestFocus(); ok.setTypeface(Typeface.DEFAULT_BOLD); }
+    }
+
+    private void dimSave() {
+        double[] v = dimValues();
+        if (v == null) return;
+        String box = Scan.clean(dBox.getText().toString());
         File named = photoFile(box);
         if (!named.equals(dPhoto) && dPhoto.renameTo(named)) dPhoto = named;
         DimQueue.Item it = new DimQueue.Item();
