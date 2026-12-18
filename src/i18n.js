@@ -414,6 +414,8 @@ const EN = {
   "บันทึกน้ำหนักและขนาดกล่อง พร้อมรูปเก็บใน Google Drive": "Record box weight and size, with a photo kept in Google Drive",
   "ชั่งน้ำหนัก": "Weighing",
   "ถ่ายรูปกล่องก่อน · ยิงหรือพิมพ์แต่ละช่อง แล้วกด Enter เพื่อไปช่องถัดไป · กดบันทึก แล้วถ่ายรูปกล่องถัดไปได้ทันที ระบบ upload รูปให้เองเบื้องหลัง": "Take the box photo first · scan or type each field and press Enter to go to the next · press Save, then take the next box's photo right away. The photo uploads in the background.",
+  "บันทึก?": "Save?",
+  "กด Enter = ตกลง · Esc = ยกเลิก": "Enter = OK · Esc = Cancel",
   "กรุณาถ่ายรูปกล่องก่อน (ขั้นตอนที่ 1)": "Please take the box photo first (step 1)",
   "เลขกล่อง": "box number",
   "ยิง barcode / พิมพ์เลขกล่อง": "Scan barcode / type box number",
