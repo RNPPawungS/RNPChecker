@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
     private boolean sDone;
     private final List<String[]> sMism = new ArrayList<>(); // {field, expected}
 
-    // 3. บันทึก Dimension: Box No -> Weight -> Length -> Width -> Height (Enter moves on) -> photo -> save; uploads run in DimQueue
+    // 3. บันทึก Dimension: 1 photo -> 2 Box No -> Weight -> Length -> Width -> Height (Enter moves on) -> 7 save; uploads run in DimQueue
     static final int REQ_PHOTO = 41;
     private DimQueue dimQ;
     private EditText dBox, dW, dL, dWd, dH;
@@ -1146,10 +1146,37 @@ public class MainActivity extends Activity {
 
         LinearLayout c = card();
         c.setPadding(dp(10), dp(8), dp(10), dp(10));
+        // 1. photo (taken first, before the box is scanned)
+        LinearLayout pr = hbox();
+        pr.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout pv = new FrameLayout(this);
+        pv.setBackground(round(0xFFE5E7EB, dp(10), 0));
+        dPv = new ImageView(this);
+        dPv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        pv.addView(dPv, new FrameLayout.LayoutParams(-1, -1));
+        dPvHint = text("ยังไม่มีรูป", 12, MUTED, false);
+        dPvHint.setGravity(Gravity.CENTER);
+        pv.addView(dPvHint, new FrameLayout.LayoutParams(-1, -1));
+        pr.addView(pv, new LinearLayout.LayoutParams(dp(120), dp(96)));
+        LinearLayout pc = vbox();
+        pc.setPadding(dp(10), 0, 0, 0);
+        Button cam = button("1. ถ่ายรูป", INK, Color.WHITE, false);
+        cam.setTextSize(18);
+        cam.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openCamera(); } });
+        pc.addView(cam, new LinearLayout.LayoutParams(-1, dp(52)));
+        dFn = text("", 12, INK, false);
+        dFn.setTypeface(Typeface.MONOSPACE);
+        dFn.setPadding(0, dp(4), 0, 0);
+        pc.addView(dFn);
+        pr.addView(pc, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams prp = new LinearLayout.LayoutParams(-1, -2);
+        prp.bottomMargin = dp(8);
+        c.addView(pr, prp);
+
         dBox = scanField("ยิง Box No.");
         dW = numField(); dL = numField(); dWd = numField(); dH = numField();
         dF = new EditText[]{dBox, dW, dL, dWd, dH};
-        String[][] labels = {{"1. Box No", "เลขกล่อง"}, {"2. Weight", "กก."}, {"3. Length", "ซม."}, {"4. Width", "ซม."}, {"5. Height", "ซม."}};
+        String[][] labels = {{"2. Box No", "เลขกล่อง"}, {"3. Weight", "กก."}, {"4. Length", "ซม."}, {"5. Width", "ซม."}, {"6. Height", "ซม."}};
         for (int i = 0; i < dF.length; i++) {
             LinearLayout row = hbox();
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1165,33 +1192,6 @@ public class MainActivity extends Activity {
         dDup = text("", 13, NF, true);
         dDup.setVisibility(View.GONE);
         c.addView(dDup);
-
-        // 6. photo
-        LinearLayout pr = hbox();
-        pr.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout pv = new FrameLayout(this);
-        pv.setBackground(round(0xFFE5E7EB, dp(10), 0));
-        dPv = new ImageView(this);
-        dPv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        pv.addView(dPv, new FrameLayout.LayoutParams(-1, -1));
-        dPvHint = text("ยังไม่มีรูป", 12, MUTED, false);
-        dPvHint.setGravity(Gravity.CENTER);
-        pv.addView(dPvHint, new FrameLayout.LayoutParams(-1, -1));
-        pr.addView(pv, new LinearLayout.LayoutParams(dp(120), dp(96)));
-        LinearLayout pc = vbox();
-        pc.setPadding(dp(10), 0, 0, 0);
-        Button cam = button("6. ถ่ายรูป", INK, Color.WHITE, false);
-        cam.setTextSize(18);
-        cam.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openCamera(); } });
-        pc.addView(cam, new LinearLayout.LayoutParams(-1, dp(52)));
-        dFn = text("", 12, INK, false);
-        dFn.setTypeface(Typeface.MONOSPACE);
-        dFn.setPadding(0, dp(4), 0, 0);
-        pc.addView(dFn);
-        pr.addView(pc, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams prp = new LinearLayout.LayoutParams(-1, -2);
-        prp.topMargin = dp(4);
-        c.addView(pr, prp);
 
         // 7. save
         LinearLayout sr = hbox();
@@ -1260,7 +1260,7 @@ public class MainActivity extends Activity {
         else imm.hideSoftInputFromWindow(e.getWindowToken(), 0);
     }
 
-    /** Enter (or a scan) on field i: check it, then the next field; Enter on Height opens the camera. */
+    /** Enter (or a scan) on field i: check it, then the next field. The photo is step 1: without it the camera opens first. */
     private void dimEnter(int i) {
         EditText e = dF[i];
         if (i == 0) {
@@ -1270,6 +1270,8 @@ public class MainActivity extends Activity {
             dimMsg(null);
             buzzScan();
             checkDup(v);
+            if (dPhoto == null) { dimMsg("กรุณาถ่ายรูปกล่องก่อน (ขั้นตอนที่ 1)"); openCamera(); return; } // the box stays filled in
+            dFn.setText(photoFile(v).getName());
             focusField(dW);
             return;
         }
@@ -1277,8 +1279,8 @@ public class MainActivity extends Activity {
         if (!(n > 0) || n >= 100000) { dimMsg("กรุณากรอก " + D_NAMES[i] + " เป็นตัวเลขมากกว่า 0"); e.selectAll(); buzz(R_BAD); return; }
         e.setText(DimQueue.num(n));
         dimMsg(null);
+        if (dPhoto == null) { dimMsg("กรุณาถ่ายรูปกล่องก่อน (ขั้นตอนที่ 1)"); buzz(R_BAD); openCamera(); return; }
         if (i < 4) { focusField(dF[i + 1]); return; }
-        if (dPhoto == null) openCamera();
         else {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             imm.hideSoftInputFromWindow(e.getWindowToken(), 0);
@@ -1313,8 +1315,6 @@ public class MainActivity extends Activity {
     }
 
     private void openCamera() {
-        String box = Scan.clean(dBox.getText().toString());
-        if (box.isEmpty()) { dimMsg("กรุณายิง Box No ก่อนถ่ายรูป"); focusField(dBox); buzz(R_BAD); return; }
         File raw = new File(dimQ.dir(), "camera.jpg");
         raw.delete();
         Uri u = PhotoProvider.uri("camera.jpg");
@@ -1333,11 +1333,8 @@ public class MainActivity extends Activity {
         final File raw = new File(dimQ.dir(), "camera.jpg");
         if (res != RESULT_OK || !raw.exists() || raw.length() == 0) { raw.delete(); if (isDim()) refocus(); return; }
         String box = Scan.clean(dBox != null ? dBox.getText().toString() : prefs.getString("dimDraft", "").split("\t", -1)[0]);
-        // YYYYMMDD_<box>.jpg (a box still waiting in the queue with that name keeps its file: this one gets a suffix)
-        String base = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()) + "_" + (box.replaceAll("[^A-Za-z0-9._-]", "").isEmpty() ? "BOX" : box.replaceAll("[^A-Za-z0-9._-]", ""));
-        File out = new File(dimQ.dir(), base + ".jpg");
-        for (int n = 2; inQueue(out.getName()); n++) out = new File(dimQ.dir(), base + "-" + n + ".jpg");
-        final File dst = out;
+        // the photo comes before the box is scanned: named BOX for now, renamed to YYYYMMDD_<box>.jpg on save
+        final File dst = photoFile(box);
         if (dPvHint != null) dPvHint.setText("กำลังเตรียมรูป...");
         new Thread(new Runnable() {
             @Override public void run() {
@@ -1354,6 +1351,10 @@ public class MainActivity extends Activity {
                             dFn.setText(dst.getName());
                             dimMsg(null);
                             buzzScan();
+                            // step 2 onwards: the first field still empty (Box No for a new box)
+                            for (EditText f : dF) if (f.getText().toString().trim().isEmpty()) { focusField(f); return; }
+                            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                            imm.hideSoftInputFromWindow(dBox.getWindowToken(), 0);
                         }
                     });
                 } catch (final Exception e) {
@@ -1363,12 +1364,22 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** files/dim/YYYYMMDD_<box>.jpg (BOX before the box is known); a name already used by the queue or the current photo gets a suffix. */
+    private File photoFile(String box) {
+        String b = box.replaceAll("[^A-Za-z0-9._-]", "");
+        String base = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()) + "_" + (b.isEmpty() ? "BOX" : b);
+        File out = new File(dimQ.dir(), base + ".jpg");
+        for (int n = 2; inQueue(out.getName()) || (out.exists() && !out.equals(dPhoto)); n++) out = new File(dimQ.dir(), base + "-" + n + ".jpg");
+        return out;
+    }
+
     private boolean inQueue(String name) {
         for (DimQueue.Item it : dimQ.snapshot()) if (it.file.equals(name)) return true;
         return false;
     }
 
     private void dimSave() {
+        if (dPhoto == null || !dPhoto.exists()) { dimMsg("กรุณาถ่ายรูปกล่อง"); buzz(R_BAD); openCamera(); return; }
         String box = Scan.clean(dBox.getText().toString());
         if (box.isEmpty()) { dimMsg("กรุณายิง Box No"); focusField(dBox); buzz(R_BAD); return; }
         double[] v = new double[4];
@@ -1376,7 +1387,8 @@ public class MainActivity extends Activity {
             v[i] = parseNum(dF[i + 1].getText().toString());
             if (!(v[i] > 0) || v[i] >= 100000) { dimMsg("กรุณากรอก " + D_NAMES[i + 1]); focusField(dF[i + 1]); buzz(R_BAD); return; }
         }
-        if (dPhoto == null || !dPhoto.exists()) { dimMsg("กรุณาถ่ายรูปกล่อง"); buzz(R_BAD); openCamera(); return; }
+        File named = photoFile(box);
+        if (!named.equals(dPhoto) && dPhoto.renameTo(named)) dPhoto = named;
         DimQueue.Item it = new DimQueue.Item();
         it.key = Long.toString(System.currentTimeMillis(), 36);
         it.box = box; it.w = v[0]; it.l = v[1]; it.wd = v[2]; it.h = v[3];
