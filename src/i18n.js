@@ -582,6 +582,7 @@ const EN = {
   "ความเร็ว (2-6)": "Speed (2-6)",
   "เลื่อนขวา (mm)": "Move right (mm)",
   "เลื่อนลง (mm)": "Move down (mm)",
+  "ความเร็วส่งแบบ BLE (KB/วินาที)": "BLE sending speed (KB/s)",
   "เชื่อมต่อแล้ว:": "Connected:",
   "ยังไม่ได้เชื่อมต่อเครื่องพิมพ์": "No printer connected",
   "เบราว์เซอร์นี้เชื่อมต่อเครื่องพิมพ์ไม่ได้ ให้ใช้ Chrome หรือ Edge และเปิดเว็บผ่าน https": "This browser cannot connect to the printer. Use Chrome or Edge and open the site with https",
