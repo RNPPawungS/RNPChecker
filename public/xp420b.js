@@ -104,18 +104,20 @@ var XP420B = (function () {
   async function remembered(kind) {
     if (kind === 'ble') {
       if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
-      var dev = (await navigator.bluetooth.getDevices()).find(function (d) { return d.id === store.get('ble'); });
+      var dev = (await navigator.bluetooth.getDevices()).find(function (d) { return d.id === store.get('ble') || (bleName() && d.name === bleName()); });
       return dev ? bleTarget(dev) : null;
     }
     var ports = navigator.serial ? await navigator.serial.getPorts() : [];
     return ports.length === 1 ? serialTarget(ports[0]) : null;
   }
-  /** The browser's own list of printers: only just after a key or click. */
-  async function choose(kind) {
+  function bleName() { return $('xp_name').value.trim(); }
+  /** The browser's own list of printers: only just after a key or click. all: every BLE device, else only the one with the saved name. */
+  async function choose(kind, all) {
     if (kind === 'ble') {
       if (!navigator.bluetooth) throw Error(L.browser);
-      var dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SV });
+      var dev = await navigator.bluetooth.requestDevice(!all && bleName() ? { filters: [{ name: bleName() }], optionalServices: SV } : { acceptAllDevices: true, optionalServices: SV });
       store.set('ble', dev.id);
+      if (dev.name) { $('xp_name').value = dev.name; keep(); }
       return bleTarget(dev);
     }
     if (!navigator.serial) throw Error(L.browser);
@@ -281,17 +283,36 @@ var XP420B = (function () {
   }
 
   // ---- printer bar ----
+  function fields() { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); return o; }
+  function keep() { var o = fields(); o.name = bleName(); store.set('set', o); }
   var saved = store.get('set') || {};
   if (saved.fast == null && saved.ble === '4') delete saved.ble; // the old default: the printer takes about 7 KB/s, tried on the real one
   FIELDS.forEach(function (k) { if (saved[k] == null) return; $('xp_' + k).value = saved[k]; });
-  $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); store.set('set', o); });
+  // what was saved to the account wins once in every browser; after that, changes made here stay until the account is saved again
+  var user = window.XPU, mine = user.printer;
+  function applied(p) { store.set('of', user.id + ':' + p.at); }
+  if (mine && store.get('of') !== user.id + ':' + mine.at) {
+    FIELDS.forEach(function (k) { if (mine.set[k] != null) $('xp_' + k).value = mine.set[k]; });
+    $('xp_name').value = mine.name; store.set('kind', mine.kind); keep(); applied(mine);
+  } else $('xp_name').value = saved.name || '';
+  $('xpSet').addEventListener('change', keep);
+  $('xpSave').onclick = async function () {
+    var b = this; b.disabled = true;
+    try {
+      var r = await fetch('/printer/profile', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: store.get('kind') || (navigator.serial ? 'spp' : 'ble'), name: bleName(), set: fields() }) });
+      if (!/json/.test(r.headers.get('content-type'))) throw Error(L.offline);
+      var p = await r.json(); if (!r.ok) throw Error(p.error);
+      applied(p); say(L.savedTo, 'ok');
+    } catch (e) { say(L.saveFailed + ' ' + e.message, 'bad'); }
+    b.disabled = false;
+  };
   // choosing also connects, to see that the printer answers
   $('xpOff').onclick = function () {
     clearTimeout(idle); waiting++;
     queue = queue.then(async function () { await wait(Math.max(0, printingUntil - Date.now())); await release(); say(''); waiting--; });
   };
   $('xpSpp').onclick = function () { run([], L.chosen, null, choose('spp')); };
-  $('xpBle').onclick = function () { run([], L.chosen, null, choose('ble')); };
+  $('xpBle').onclick = function () { run([], L.chosen, null, choose('ble', true)); };
   $('xpTest').onclick = function () { run(['test'], L.done); };
   if (!navigator.serial) $('xpSpp').disabled = true;
   if (!navigator.bluetooth) $('xpBle').disabled = true;
