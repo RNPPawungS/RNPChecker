@@ -6,7 +6,7 @@ var XP420B = (function () {
   var L = window.XPL, $ = function (id) { return document.getElementById(id); };
   var SV = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', 0xff00, 0x18f0, 0xfff0, 0xffe0, 0xffe5, 0xae30, 0xfee7];
   var CH = '49535343-8841-43f4-a8d4-ecbe34729bb3';
-  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble', 'spp', 'off'];
+  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'fast', 'ble', 'spp', 'off'];
   var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0, printingUntil = 0, idle = null;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem('xp_' + k)); } catch (e) { return null; } },
@@ -158,19 +158,28 @@ var XP420B = (function () {
     if (!r.ok || !/octet-stream/.test(r.headers.get('content-type'))) { var e = await r.json().catch(function () { return {}; }); throw Error(e.error || L.offline); }
     return new Uint8Array(await r.arrayBuffer());
   }
-  /** Shows the picture of a label job, made from the very bytes that are sent, and returns how much of it is black (%). */
+  /** Shows the picture of a label job, drawn from the very bytes that are sent, and returns how much of it is black (%); null = no picture. */
   function picture(bytes) {
-    var c = $('xpPic'), m = /BITMAP 0,0,(\d+),(\d+),0,/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 300)));
-    c.hidden = !m; if (!m) return null;
-    var wb = Number(m[1]), h = Number(m[2]), at = m.index + m[0].length, black = 0;
-    c.width = wb * 8; c.height = h;
-    var g = c.getContext('2d'), im = g.createImageData(c.width, h);
-    for (var i = 0; i < c.width * h; i++) {
-      var on = !(bytes[at + (i >> 3)] & (128 >> (i & 7))); if (on) black++;
-      im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = on ? 0 : 255; im.data[i * 4 + 3] = 255;
+    var c = $('xpPic'), text = function (a, b) { return new TextDecoder('latin1').decode(bytes.subarray(a, b)); };
+    var size = /SIZE ([\d.]+) mm,([\d.]+) mm/.exec(text(0, 100)), W = Math.ceil(Number(size[1])) * 8, H = Math.round(Number(size[2]) * 8), black = 0, found = false;
+    var on = new Uint8Array(W * H);
+    for (var i = 0, m; i < bytes.length; i++) {
+      if (bytes[i] !== 66) continue; // B: BITMAP x,y,width in bytes,height,0,<data> or BAR x,y,width,height
+      if ((m = /^BITMAP (\d+),(\d+),(\d+),(\d+),0,/.exec(text(i, i + 40)))) {
+        var x = Number(m[1]), y = Number(m[2]), w = Number(m[3]), h = Number(m[4]); i += m[0].length;
+        for (var n = 0; n < w * h * 8; n++) on[(y + Math.floor(n / (w * 8))) * W + x + n % (w * 8)] = bytes[i + (n >> 3)] & (128 >> (n & 7)) ? 0 : 1;
+        i += w * h; found = true;
+      } else if ((m = /^BAR (\d+),(\d+),(\d+),(\d+)\r/.exec(text(i, i + 40)))) {
+        for (var r = Number(m[2]); r < Number(m[2]) + Number(m[4]); r++) on.fill(1, r * W + Number(m[1]), r * W + Number(m[1]) + Number(m[3]));
+        i += m[0].length; found = true;
+      }
     }
+    c.hidden = !found; if (!found) return null;
+    c.width = W; c.height = H;
+    var g = c.getContext('2d'), im = g.createImageData(W, H);
+    for (var k = 0; k < W * H; k++) { black += on[k]; im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = on[k] ? 0 : 255; im.data[k * 4 + 3] = 255; }
     g.putImageData(im, 0, 0);
-    return black / (c.width * h) * 100;
+    return black / (W * H) * 100;
   }
   // Data sent faster than the printer can take is lost without an error, and a label with missing bytes never prints (the small test
   // label does). So at most xp_ble / xp_spp KB are sent a second.
@@ -276,6 +285,7 @@ var XP420B = (function () {
 
   // ---- printer bar ----
   var saved = store.get('set') || {};
+  if (saved.fast == null && saved.ble === '4') delete saved.ble; // the old default: the printer takes about 7 KB/s, tried on the real one
   FIELDS.forEach(function (k) { if (saved[k] == null) return; $('xp_' + k).value = saved[k]; });
   $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); store.set('set', o); });
   // choosing also connects, to see that the printer answers

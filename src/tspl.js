@@ -7,7 +7,7 @@ const DPMM = 8; // 203 dpi
 const EDGE = DPMM; // 1 mm free on each side
 const THRESHOLD = 160;
 // setting -> [default, min, max]
-const SETTINGS = { w: [100, 20, 108], h: [150, 10, 300], gap: [2, 0, 10], den: [15, 0, 15], spd: [2, 2, 6], ox: [0, -20, 20], oy: [0, -20, 20] };
+const SETTINGS = { w: [100, 20, 108], h: [150, 10, 300], gap: [2, 0, 10], den: [15, 0, 15], spd: [2, 2, 6], fast: [1, 0, 1], ox: [0, -20, 20], oy: [0, -20, 20] };
 
 function settings(q = {}) {
   return Object.fromEntries(Object.entries(SETTINGS).map(([k, [def, min, max]]) => {
@@ -59,11 +59,69 @@ async function labelBitmap(page, s) {
   return { bits: pack(g.getImageData(0, 0, W, H).data, W, H), wb, W, H };
 }
 
-/**
- * The whole picture in one BITMAP, white parts too: this is the job that is known to print. Labels sent as cut pictures did not
- * come out here (together with an early disconnect, PR 49) and were taken back in the xp420b project.
- */
+/** Black rectangles worth a BAR command (barcode bars, lines, frames): runs that stay the same over several rows. */
+function findBars({ bits, wb, W, H }) {
+  const out = []; let open = new Map(); // run -> its first row
+  for (let y = 0; y <= H; y++) {
+    const now = new Map();
+    for (let x = 0, from = -1; y < H && x <= W; x++) {
+      const black = x < W && !(bits[y * wb + (x >> 3)] & (128 >> (x & 7)));
+      if (black && from < 0) from = x;
+      if (!black && from >= 0) { const k = from * 4096 + x; now.set(k, open.has(k) ? open.get(k) : y); from = -1; }
+    }
+    for (const [k, y0] of open) {
+      const x = Math.floor(k / 4096); const w = (k % 4096) - x;
+      if (!now.has(k) && (w * (y - y0)) / 8 >= 24) out.push({ x, y: y0, w, h: y - y0 }); // a command takes about 20 bytes
+    }
+    open = now;
+  }
+  return out;
+}
+/** The inked areas, { x, y, w, h } with x and w in bytes (8 dots), never overlapping: strips of 8 rows, joined where that is shorter. */
+function findParts({ bits, wb, H }) {
+  const size = (p) => p.w * p.h + 24; // with its command
+  let parts = [];
+  for (let y = 0; y < H; y += 8) {
+    const h = Math.min(8, H - y);
+    for (let x = 0, last = null; x < wb; x++) {
+      let ink = false; for (let r = y; r < y + h && !ink; r++) ink = bits[r * wb + x] !== 255;
+      if (!ink) continue;
+      if (last && x - (last.x + last.w) <= 3) last.w = x + 1 - last.x; else parts.push(last = { x, y, w: 1, h });
+    }
+  }
+  const join = (a, b) => { const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
+  const touch = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  for (let again = true; again;) {
+    again = false;
+    for (let i = 0; i < parts.length; i++) {
+      let best = null; let gain = 0;
+      for (let j = i + 1; j < parts.length && parts[j].y <= parts[i].y + parts[i].h + 16; j++) {
+        const both = join(parts[i], parts[j]); const less = size(parts[i]) + size(parts[j]) - size(both);
+        if (less > gain && !parts.some((p, n) => n !== i && n !== j && touch(p, both))) { best = { j, both }; gain = less; }
+      }
+      if (best) { parts[i] = best.both; parts.splice(best.j, 1); again = true; }
+    }
+    parts.sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+  return parts;
+}
+/** The same picture in a third to a sixth of the bytes: only the inked areas as BITMAPs, then the bars (a BITMAP would wipe them out). */
+function compactJob(r, s) {
+  const rest = { ...r, bits: Buffer.from(r.bits) }; const bars = findBars(r);
+  for (const b of bars) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) rest.bits[y * r.wb + (x >> 3)] |= 128 >> (x & 7);
+  const job = [Buffer.from(head(s))];
+  for (const p of findParts(rest)) {
+    job.push(Buffer.from(`BITMAP ${p.x * 8},${p.y},${p.w},${p.h},0,`));
+    for (let y = p.y; y < p.y + p.h; y++) job.push(rest.bits.subarray(y * r.wb + p.x, y * r.wb + p.x + p.w));
+    job.push(Buffer.from('\r\n'));
+  }
+  job.push(Buffer.from(`${bars.map((b) => `BAR ${b.x},${b.y},${b.w},${b.h}\r\n`).join('')}PRINT 1,1\r\n`));
+  return Buffer.concat(job);
+}
+
+/** The whole picture in one BITMAP, white parts too (fast = 0): slow over Bluetooth, but the simplest job there is. */
 function bitmapJob(r, s) {
+  if (s.fast >= 0.5) return compactJob(r, s);
   return Buffer.concat([Buffer.from(`${head(s)}BITMAP 0,0,${r.wb},${r.H},0,`), r.bits, Buffer.from('\r\nPRINT 1,1\r\n')]);
 }
 
