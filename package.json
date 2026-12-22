@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-thai": "^5.3.0",
+    "@napi-rs/canvas": "^0.1.100",
+    "@tesseract.js-data/eng": "^1.0.0",
     "dotenv": "^16.4.5",
     "ejs": "^3.1.10",
     "exceljs": "^4.4.0",
@@ -22,6 +24,9 @@
     "mysql2": "^3.11.5",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
-    "qrcode": "^1.5.4"
+    "pdfjs-dist": "^5.7.284",
+    "qrcode": "^1.5.4",
+    "tesseract.js": "^7.0.0",
+    "zxing-wasm": "^3.1.9"
   }
 }

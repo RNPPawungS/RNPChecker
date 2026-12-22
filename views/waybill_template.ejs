@@ -1,0 +1,114 @@
+<%- include('_head') %>
+<p><a href="/maintenance#waybill">‹ Maintenance</a></p>
+<div class="phead"><div><h1><%= tpl.id ? tpl.name : t('เพิ่ม template ใบปะหน้า') %></h1><p><%= t('เลือกไฟล์ตัวอย่าง แล้วลากกรอบไปวางบนเลขที่ต้องการอ่าน (ลากมุมขวาล่างเพื่อปรับขนาด)') %></p></div></div>
+<div class="flash error" id="err" role="alert" hidden></div>
+<div class="wbedit">
+  <div class="card">
+    <div class="row">
+      <input type="file" id="file" accept=".pdf,application/pdf" aria-label="<%= t('ไฟล์ตัวอย่าง (PDF)') %>">
+      <span class="row" id="pager" hidden><button type="button" class="btn ghost sm" id="prev" aria-label="<%= t('‹ ก่อนหน้า') %>">‹</button><span class="sm" id="pno"></span><button type="button" class="btn ghost sm" id="next" aria-label="<%= t('ถัดไป ›') %>">›</button></span>
+    </div>
+    <p class="muted sm"><%= t('ไฟล์ตัวอย่างใช้แสดงและทดสอบเท่านั้น ไม่ถูกเก็บในระบบ') %></p>
+    <div class="wbpage" id="page"><img id="img" alt="" hidden><div class="wbempty muted" id="empty"><%= t('เลือกไฟล์ตัวอย่าง (PDF) เพื่อแสดงใบปะหน้า') %></div></div>
+  </div>
+  <form class="card stack" id="f">
+    <label><%= t('ชื่อ template') %><input name="name" maxlength="100" required value="<%= tpl.name %>"></label>
+    <label class="wbck"><input type="checkbox" name="enabled" <%= tpl.enabled ? 'checked' : '' %>> <%= t('เปิดใช้งาน') %></label>
+    <% [['waybill', 'Waybill No.'], ['box', 'Box No.'], ['piece', t('ชิ้นที่ (เช่น 2 OF 3)')]].forEach(([k, label]) => { %>
+    <fieldset class="wbz z-<%= k %>">
+      <legend><%= label %></legend>
+      <% if (k === 'piece') { %><label class="wbck"><input type="checkbox" id="usepiece"> <%= t('ใช้จุดนี้ (เมื่อใบปะหน้ามีหลาย Box No. จะเลือกตามลำดับชิ้น)') %></label><% } %>
+      <div class="muted sm mono" id="pos-<%= k %>"></div>
+      <% if (k !== 'piece') { %><label><%= t('รูปแบบ (Regex) ไม่บังคับ') %><input class="mono" id="re-<%= k %>" maxlength="200" spellcheck="false" autocomplete="off"></label><% } %>
+      <div class="sm" id="out-<%= k %>"></div>
+    </fieldset>
+    <% }) %>
+    <p class="muted sm" style="margin:0"><%= t('รูปแบบใช้ตัดข้อความอื่นในกรอบออก ถ้ามีวงเล็บ จะใช้เฉพาะส่วนในวงเล็บแรก เช่น Ref: *([^ ]+)') %></p>
+    <div class="row"><button class="btn"><%= t('บันทึก') %></button><button type="button" class="btn ghost" id="test" disabled><%= t('ทดสอบอ่าน') %></button></div>
+  </form>
+</div>
+<script>
+(function () {
+  var L = <%- JSON.stringify({ text: t('ข้อความในกรอบ'), none: t('อ่านไม่ได้'), fail: t('ติดต่อ server ไม่ได้'), page: t('หน้า {page} / {pages}'), names: { waybill: 'Waybill No.', box: 'Box No.', piece: t('ชิ้นที่') } }).replace(/</g, '\\u003c') %>;
+  var tpl = <%- JSON.stringify({ id: tpl.id, zones: tpl.zones }).replace(/</g, '\\u003c') %>, Z = tpl.zones;
+  var $ = function (i) { return document.getElementById(i); }, page = $('page'), token = null, no = 1, pages = 0, seq = 0, timer = null, boxes = {};
+  function err(m) { $('err').textContent = m || ''; $('err').hidden = !m; if (m) window.scrollTo(0, 0); }
+  function call(url, body) {
+    var o = { method: 'POST', credentials: 'same-origin', body: body };
+    if (!(body instanceof FormData)) { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(body); }
+    return fetch(url, o).then(function (r) { return r.json(); }, function () { throw new Error(L.fail); }).then(function (d) { if (d.error) throw new Error(d.error); return d; });
+  }
+  function zones() {
+    var o = {};
+    Object.keys(Z).forEach(function (k) { if (!Z[k]) return; o[k] = { x: Z[k].x, y: Z[k].y, w: Z[k].w, h: Z[k].h, re: $('re-' + k) ? $('re-' + k).value.trim() : '' }; });
+    return o;
+  }
+  function place(k) {
+    var z = Z[k], b = boxes[k]; b.hidden = !z; $('pos-' + k).textContent = '';
+    if (!z) return;
+    b.style.left = z.x * 100 + '%'; b.style.top = z.y * 100 + '%'; b.style.width = z.w * 100 + '%'; b.style.height = z.h * 100 + '%';
+    $('pos-' + k).textContent = 'x ' + (z.x * 100).toFixed(1) + '%  y ' + (z.y * 100).toFixed(1) + '%  ' + (z.w * 100).toFixed(1) + ' × ' + (z.h * 100).toFixed(1) + '%';
+  }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  ['piece', 'waybill', 'box'].forEach(function (k) {
+    var b = document.createElement('div'), h = document.createElement('i'), n = document.createElement('span');
+    b.className = 'wbbox z-' + k; b.tabIndex = 0; n.textContent = L.names[k]; b.setAttribute('aria-label', L.names[k]); b.appendChild(n); b.appendChild(h); page.appendChild(b); boxes[k] = b;
+    b.addEventListener('pointerdown', function (e) {
+      var r = page.getBoundingClientRect(), s = { x: Z[k].x, y: Z[k].y, w: Z[k].w, h: Z[k].h }, size = e.target === h, x0 = e.clientX, y0 = e.clientY;
+      e.preventDefault(); b.focus(); b.setPointerCapture(e.pointerId);
+      b.onpointermove = function (m) {
+        var dx = (m.clientX - x0) / r.width, dy = (m.clientY - y0) / r.height;
+        if (size) { Z[k].w = clamp(s.w + dx, 0.01, 1 - s.x); Z[k].h = clamp(s.h + dy, 0.01, 1 - s.y); }
+        else { Z[k].x = clamp(s.x + dx, 0, 1 - s.w); Z[k].y = clamp(s.y + dy, 0, 1 - s.h); }
+        place(k);
+      };
+      b.onpointerup = b.onpointercancel = function () { b.onpointermove = b.onpointerup = b.onpointercancel = null; later(); };
+    });
+    // arrow keys move the focused box, Shift + arrow resizes it
+    b.addEventListener('keydown', function (e) {
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!d) return;
+      e.preventDefault(); var z = Z[k], q = 0.002;
+      if (e.shiftKey) { z.w = clamp(z.w + d[0] * q, 0.01, 1 - z.x); z.h = clamp(z.h + d[1] * q, 0.01, 1 - z.y); }
+      else { z.x = clamp(z.x + d[0] * q, 0, 1 - z.w); z.y = clamp(z.y + d[1] * q, 0, 1 - z.h); }
+      place(k); later();
+    });
+    if ($('re-' + k)) { $('re-' + k).value = Z[k].re || ''; $('re-' + k).addEventListener('input', later); }
+    place(k);
+  });
+  var lastPiece = Z.piece || { x: 0.6, y: 0.02, w: 0.15, h: 0.04, re: '' };
+  $('usepiece').checked = !!Z.piece;
+  $('usepiece').onchange = function () { if (this.checked) Z.piece = lastPiece; else { lastPiece = Z.piece; delete Z.piece; } place('piece'); later(); };
+
+  function show(k, value, text, extra) {
+    var o = $('out-' + k); o.textContent = '';
+    if (value != null) { var b = document.createElement('div'); b.className = value ? 'wbval ok' : 'wbval err'; b.textContent = (value || L.none) + (extra ? ' · ' + extra : ''); o.appendChild(b); }
+    if (text != null) { var m = document.createElement('div'); m.className = 'muted'; m.textContent = L.text + ': ' + (text || '–'); o.appendChild(m); }
+  }
+  function test() {
+    if (!token) return;
+    var my = ++seq; $('test').disabled = true;
+    call('/maintenance/waybill/test', { token: token, page: no, zones: zones() }).then(function (d) {
+      if (my !== seq) return; err();
+      show('waybill', d.waybill, d.texts.waybill || ''); show('box', d.box, d.texts.box || '', d.boxes && !d.box ? d.warn : '');
+      show('piece', null, Z.piece && d.texts.piece != null ? d.texts.piece : null);
+    }).catch(function (e) { if (my === seq) err(e.message); }).then(function () { if (my === seq) $('test').disabled = false; });
+  }
+  function later() { clearTimeout(timer); timer = setTimeout(test, 400); }
+  function go(n) {
+    no = n; $('pager').hidden = pages < 2; $('pno').textContent = L.page.replace('{page}', no).replace('{pages}', pages); $('prev').disabled = no <= 1; $('next').disabled = no >= pages;
+    $('img').src = '/maintenance/waybill/sample/' + token + '/' + no + '.png'; $('img').hidden = false; $('empty').hidden = true; page.classList.add('has'); test();
+  }
+  $('prev').onclick = function () { go(no - 1); }; $('next').onclick = function () { go(no + 1); }; $('test').onclick = test;
+  $('file').onchange = function () {
+    if (!this.files.length) return;
+    var d = new FormData(); d.append('file', this.files[0]);
+    call('/maintenance/waybill/sample', d).then(function (r) { err(); token = r.token; pages = r.pages; go(1); }).catch(function (e) { err(e.message); });
+  };
+  $('f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    call('/maintenance/waybill/' + tpl.id, { name: this.elements.name.value, enabled: this.elements.enabled.checked, zones: zones() })
+      .then(function (d) { location.href = d.redirect; }).catch(function (x) { err(x.message); });
+  });
+})();
+</script>
+<%- include('_foot') %>

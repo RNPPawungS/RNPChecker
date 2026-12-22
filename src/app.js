@@ -239,7 +239,8 @@ app.get('/api/live/status', auth, (req, res) => res.set('Cache-Control', 'no-sto
 require('./imports')(app, { db, auth, upload, log, flash, sheet });
 checker(app, { db, auth, sheet }); // OK checks are written back to the Google Sheet (flag_check / flag_ref / flag_cross / check_datetime)
 appAuth.routes(app, { db, auth, log });
-require('./maintenance')(app, { db, auth, admin, flash, log }); // admin menu "Maintenance" (/maintenance)
+const waybill = require('./waybill')(app, { db, auth, admin, flash, log }); // Manage Data › "Import Waybill (PDF)" and its label templates
+require('./maintenance')(app, { db, auth, admin, flash, log, waybill }); // admin menu "Maintenance" (/maintenance)
 require('./dimension')(app, { db, auth, log, dmy }); // Checker tab "3. บันทึก Dimension" + Manage Data tab "ชั่งน้ำหนัก" (photos to Google Drive)
 require('./dimmap')(app, { db, auth, log }); // Manage Data › ชั่งน้ำหนัก › "Map ไฟล์ Dimension": fills Weight / Length / Width / Height into an uploaded Excel by Box No
 

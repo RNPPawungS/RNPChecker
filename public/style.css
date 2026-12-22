@@ -468,3 +468,26 @@ tr.mapok td:nth-child(2),tr.mapok td:nth-child(n+4){background:#ecfdf3}
   .dimfilters select{width:auto;flex:none}
   .dimfilters .btn{flex:none;white-space:nowrap;padding-left:12px;padding-right:12px}
 }
+
+/* ---------- Import Waybill (PDF) / Maintenance › Template ใบปะหน้า ---------- */
+.wbform{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+.wbform label{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:500;color:var(--ink2);flex:1;min-width:190px}
+.wbform .btn svg{width:17px;height:17px}
+.wbsum{margin:20px 20px 4px}
+#res .tbar label{display:inline-flex;align-items:center;gap:6px}#res .tbar input{width:auto;margin:0}
+.wbt td{vertical-align:top}.wbt td input.mono{width:100%;min-width:170px}
+.wbcrop{display:block;max-width:340px;width:100%;margin-top:6px;border:1px solid var(--line);border-radius:6px}
+.wbedit{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+.wbpage{position:relative;width:100%;border:1px solid var(--line);background:#fff;aspect-ratio:612/792;touch-action:pan-y}
+.wbpage.has{aspect-ratio:auto}.wbpage img{display:block;width:100%}
+.wbempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px}
+.z-waybill{--z:#d71920;--zb:rgba(215,25,32,.13)}.z-box{--z:#1d4ed8;--zb:rgba(29,78,216,.13)}.z-piece{--z:#b45309;--zb:rgba(180,83,9,.13)}
+.wbbox{position:absolute;border:2px solid var(--z);background:var(--zb);cursor:move;touch-action:none;user-select:none}
+.wbbox span{position:absolute;left:-2px;bottom:100%;background:var(--z);color:#fff;font-size:11px;line-height:1.5;padding:0 6px;white-space:nowrap;border-radius:4px 4px 0 0}
+.wbbox[style*="top: 0%"] span{bottom:auto;top:100%;border-radius:0 0 4px 4px}
+.wbbox i{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;background:#fff;border:2px solid var(--z);border-radius:4px;cursor:nwse-resize}
+.wbz{border:1px solid var(--line);border-left:4px solid var(--z);border-radius:12px;padding:8px 14px 12px;margin:0;display:flex;flex-direction:column;gap:8px;min-width:0;overflow-wrap:anywhere}
+.wbz legend{font-weight:600;color:var(--z);padding:0 4px}
+.stack label.wbck{flex-direction:row;align-items:center;gap:8px}.wbck input{width:auto;margin:0;flex:none}
+.wbval{font-family:var(--mono);font-weight:700;font-size:16px}.wbval.ok{color:var(--ok)}.wbval.err{color:var(--err)}
+@media (max-width:900px){.wbedit{grid-template-columns:minmax(0,1fr)}}
