@@ -239,8 +239,36 @@ var XP420B = (function () {
     }
     step(L.stepSend + ' ' + bytes.length);
   }
+  // ---- through a printer installed on the computer (its driver, any cable): the browser prints the PNG of each label ----
+  var sysTarget = { kind: 'sys', name: L.sysName };
+  function sysPage(names) {
+    var w = Number($('xp_w').value), h = Number($('xp_h').value), q = settings();
+    // a hair shorter than the label, or rounding feeds an empty one after it
+    return '<!DOCTYPE html><style>@page{size:' + w + 'mm ' + h + 'mm;margin:0}html,body{margin:0}div{position:relative;overflow:hidden;width:' + w + 'mm;height:' + (h - 0.3) + 'mm}' +
+      'div+div{break-before:page}img{position:absolute;left:0;top:0;width:' + w + 'mm;height:' + h + 'mm;image-rendering:pixelated}p{margin:8mm;padding:5mm;border:1mm solid;font:7mm sans-serif}</style>' +
+      names.map(function (n) { return '<div>' + (n === 'test' ? '<p>XP-420B OK<br>' + w + ' x ' + h + ' mm</p>' : '<img src="/waybill/label/' + Number(n) + '.png?print=1&amp;' + q.toString().replace(/&/g, '&amp;') + '">') + '</div>'; }).join('');
+  }
+  function runSys(names, done, retry) {
+    waiting++; clearTimeout(idle);
+    queue = queue.then(async function () {
+      try {
+        await release(); target = sysTarget; drawLink(); $('xpInfo').textContent = '';
+        if (!names.length) { say(''); return; }
+        say(L.sending, 'wait');
+        var old = $('xpFrame'); if (old) old.remove();
+        var f = document.createElement('iframe'); f.id = 'xpFrame'; f.className = 'xpframe'; f.srcdoc = sysPage(names);
+        await within(30000, new Promise(function (ok) { f.onload = ok; document.body.append(f); }));
+        for (var img of f.contentDocument.images) if (!img.naturalWidth) throw Error(L.offline);
+        f.contentWindow.print(); // the frame stays until the next print: the browser may still be reading it
+        say(done, 'ok');
+      } catch (e) { console.error(e); say(L.failed + ' ' + e.message, 'bad', retry); } finally { waiting--; }
+    });
+    return queue;
+  }
+
   /** Jobs one after another, then the connection is closed. picked: a printer being chosen; else the one in use, remembered or asked for. */
   function run(names, done, retry, picked) {
+    if ($('xpKind').value === 'sys') return runSys(names, done, retry);
     // asked for right away: the browser only shows its list of printers just after a key or click
     if (picked || !(target || picking)) {
       var kind = $('xpKind').value;
@@ -282,7 +310,7 @@ var XP420B = (function () {
     return queue;
   }
   function print(labels) {
-    return run(labels.map(function (l) { return l.id; }), L.done + ' ' + labels.map(function (l) { return l.box_no + ' / ' + l.waybill_no; }).join(', '), labels);
+    return run(labels.map(function (l) { return l.id; }), ($('xpKind').value === 'sys' ? L.sysSent : L.done) + ' ' + labels.map(function (l) { return l.box_no + ' / ' + l.waybill_no; }).join(', '), labels);
   }
 
   // leaving the page cuts the job, and the printer then waits for the rest of the picture
@@ -361,15 +389,20 @@ var XP420B = (function () {
   $('xpPick').onclick = function () { run([], L.chosen, null, choose($('xpKind').value, true)); };
   $('xpTest').onclick = function () { run(['test'], L.done); };
   // the default printer of this browser; "save to my account" makes it the default everywhere
-  var can = { spp: navigator.serial, ble: navigator.bluetooth, usb: navigator.usb }, kinds = Object.keys(can).filter(function (k) { return can[k]; });
+  var can = { spp: navigator.serial, ble: navigator.bluetooth, usb: navigator.usb, sys: true }, kinds = Object.keys(can).filter(function (k) { return can[k]; });
   Array.prototype.forEach.call($('xpKind').options, function (o) { o.disabled = !can[o.value]; });
   $('xpKind').value = can[store.get('kind')] ? store.get('kind') : kinds[0] || 'spp';
-  if (!kinds.length) { $('xpPick').disabled = true; say(L.browser, 'bad'); }
+  function drawKind() { var sys = $('xpKind').value === 'sys'; $('xpPick').hidden = sys; $('xpSys').hidden = !sys; }
+  var start = ' --kiosk-printing --user-data-dir=C:\\PackingPrint ' + location.origin + '/checker?tab=ref';
+  $('xpChrome').textContent = '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"' + start;
+  $('xpEdge').textContent = '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"' + start;
   $('xpKind').onchange = function () {
-    var kind = this.value; store.set('kind', kind);
+    var kind = this.value; store.set('kind', kind); drawKind();
+    if (kind === 'sys') return run([], '');
     run([], L.chosen, null, remembered(kind).then(function (t) { return t || choose(kind); }));
   };
+  drawKind(); if ($('xpKind').value === 'sys') target = sysTarget;
   drawLink();
-  remembered($('xpKind').value).then(function (t) { if (t && !target && !picking) use(t); }).catch(console.error);
+  if (!target) remembered($('xpKind').value).then(function (t) { if (t && !target && !picking) use(t); }).catch(console.error);
   return { ask: ask, print: print };
 })();

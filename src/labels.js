@@ -112,7 +112,9 @@ module.exports = function labels(app, { db, auth, log }) {
     try {
       const l = await load(req.params.id);
       if (!l) return res.status(404).send(req.t('ไม่พบไฟล์ใบปะหน้านี้'));
-      const data = await png(l.file);
+      const s = tspl.settings(req.query);
+      const data = tspl.isStored(s) ? await png(l.file) : await tspl.writePng(await render(l.file, s));
+      if (req.query.print) log(req, 'label_print', { box: l.box_no, wb: l.waybill_no }); // printed through the computer's own printer
       res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="${safe(l.box_no)}_${safe(l.waybill_no)}.png"` }).end(data);
     } catch (e) { next(e); }
   });
@@ -137,7 +139,7 @@ module.exports = function labels(app, { db, auth, log }) {
     try {
       const b = req.body || {}; const set = {};
       for (const [k, [def, min, max]] of Object.entries(PRINTER_SET)) { const v = parseFloat(b.set?.[k]); set[k] = String(Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def); }
-      const p = { kind: ['spp', 'ble', 'usb'].includes(b.kind) ? b.kind : 'spp', name: String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64), set, at: Date.now() };
+      const p = { kind: ['spp', 'ble', 'usb', 'sys'].includes(b.kind) ? b.kind : 'spp', name: String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64), set, at: Date.now() };
       await db.query('UPDATE users SET printer=? WHERE id=?', [JSON.stringify(p), req.user.id]);
       log(req, 'printer_save', { kind: p.kind, name: p.name });
       res.json(p);
