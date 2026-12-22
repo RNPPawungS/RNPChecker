@@ -7,7 +7,7 @@ const DPMM = 8; // 203 dpi
 const EDGE = DPMM; // 1 mm free on each side
 const THRESHOLD = 160;
 // setting -> [default, min, max]
-const SETTINGS = { w: [100, 20, 108], h: [150, 10, 300], gap: [2, 0, 10], den: [15, 0, 15], spd: [2, 2, 6], ox: [0, -20, 20], oy: [0, -20, 20] };
+const SETTINGS = { w: [100, 20, 108], h: [150, 10, 300], gap: [2, 0, 10], den: [15, 0, 15], spd: [2, 2, 6], ox: [0, -20, 20], oy: [0, -20, 20], fast: [0, 0, 1] };
 
 function settings(q = {}) {
   return Object.fromEntries(Object.entries(SETTINGS).map(([k, [def, min, max]]) => {
@@ -56,9 +56,37 @@ async function labelBitmap(page, s) {
   return { bits, wb, W, H };
 }
 
+/**
+ * The parts of the picture to send, [{ x, y, w, h }] with x and w in bytes (8 dots): the data takes most of the time over Bluetooth.
+ * Normally one part, without the white edges. fast: only the inked areas, in strips of 8 rows (about half the data, many BITMAPs).
+ */
+function parts({ bits, wb, H }, fast) {
+  const step = fast ? 8 : H; const join = fast ? 4 : wb; // up to 4 white bytes cost less than another command
+  const out = [];
+  for (let y = 0; y < H; y += step) {
+    const h = Math.min(step, H - y);
+    const ink = (x) => { for (let r = y; r < y + h; r++) if (bits[r * wb + x] !== 255) return true; return false; };
+    for (let x = 0, last = null; x < wb; x++) {
+      if (!ink(x)) continue;
+      if (last && x - (last.x + last.w) <= join) last.w = x + 1 - last.x; else out.push(last = { x, y, w: 1, h });
+    }
+  }
+  if (!fast && out.length) { // white rows above and below
+    const white = (r) => bits.subarray(r * wb, (r + 1) * wb).every((b) => b === 255);
+    const p = out[0]; while (white(p.y)) { p.y++; p.h--; } while (white(p.y + p.h - 1)) p.h--;
+  }
+  return out;
+}
+
 async function labelJob(page, s) {
   const r = await labelBitmap(page, s);
-  return Buffer.concat([Buffer.from(`${head(s)}BITMAP 0,0,${r.wb},${r.H},0,`), r.bits, Buffer.from('\r\nPRINT 1,1\r\n')]);
+  const job = [Buffer.from(head(s))];
+  for (const p of parts(r, s.fast >= 1)) {
+    job.push(Buffer.from(`BITMAP ${p.x * 8},${p.y},${p.w},${p.h},0,`));
+    for (let y = p.y; y < p.y + p.h; y++) job.push(r.bits.subarray(y * r.wb + p.x, y * r.wb + p.x + p.w));
+    job.push(Buffer.from('\r\n'));
+  }
+  return Buffer.concat([...job, Buffer.from('PRINT 1,1\r\n')]);
 }
 
 function testJob(s) {

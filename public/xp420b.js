@@ -6,8 +6,8 @@ var XP420B = (function () {
   var L = window.XPL, $ = function (id) { return document.getElementById(id); };
   var SV = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', 0xff00, 0x18f0, 0xfff0, 0xffe0, 0xffe5, 0xae30, 0xfee7];
   var CH = '49535343-8841-43f4-a8d4-ecbe34729bb3';
-  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble'];
-  var link = null, queue = Promise.resolve(), waiting = 0;
+  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble', 'fast'];
+  var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem('xp_' + k)); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem('xp_' + k, JSON.stringify(v)); } catch (e) {} },
@@ -21,51 +21,103 @@ var XP420B = (function () {
     b.onclick = function () { print(retry); }; $('xpMsg').append(' ', b);
     retry.forEach(function (l) { var a = document.createElement('a'); a.href = '/waybill/label/' + l.id + '.pdf'; a.target = '_blank'; a.textContent = 'PDF ' + l.waybill_no; $('xpMsg').append(' ', a); });
   }
-  function drawLink() { $('xpDot').className = 'xpdot' + (link ? ' on' : ''); $('xpName').textContent = link ? L.connected + ' ' + link.name : L.none; }
+  function drawLink() {
+    $('xpDot').className = 'xpdot' + (link ? ' on' : target ? ' ready' : '');
+    $('xpName').textContent = link ? L.connected + ' ' + target.name : target ? L.ready + ' ' + target.name : L.none;
+  }
 
-  // ---- connection ----
-  async function drop() { var l = link; link = null; drawLink(); if (l) { try { await l.close(); } catch (e) {} } }
-  function lost(l) { if (link === l) { link = null; drawLink(); } }
-  async function serial(choose) {
+  // ---- printer: chosen once, connected only while printing, so that other computers can use it in between ----
+  // target = { kind, name, open() } the chosen printer; link = { size, paced, write(), close(), lost } the open connection
+  function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  function within(ms, p) { return Promise.race([p, wait(ms).then(function () { throw Error(L.noAnswer); })]); }
+
+  function serialTarget(port) {
+    return { kind: 'spp', name: 'Bluetooth SPP', open: async function () {
+      await port.open({ baudRate: 9600, bufferSize: 4096 });
+      return {
+        size: 2048,
+        write: async function (b) { var w = port.writable.getWriter(); try { await w.write(b); } finally { w.releaseLock(); } },
+        // closing the stream first sends what is still waiting; port.close() alone throws it away
+        close: async function () { try { await within(20000, port.writable.close()); } finally { await port.close(); } },
+        cut: function () { return port.close(); },
+      };
+    } };
+  }
+  function bleTarget(dev) {
+    async function connect() {
+      try { return await within(10000, dev.gatt.connect()); } catch (e) {
+        dev.gatt.disconnect();
+        if (!dev.watchAdvertisements) throw e;
+        // remembered from an earlier visit: the browser must see the printer once before it can connect
+        var stop = new AbortController();
+        try {
+          await within(8000, new Promise(function (ok, no) { dev.addEventListener('advertisementreceived', ok, { once: true }); dev.watchAdvertisements({ signal: stop.signal }).catch(no); }));
+        } finally { stop.abort(); }
+        return within(10000, dev.gatt.connect());
+      }
+    }
+    return { kind: 'ble', name: dev.name || 'BLE', id: dev.id, open: async function () {
+      var gatt = await connect(), found = [];
+      try {
+        for (var s of await gatt.getPrimaryServices()) for (var c of await s.getCharacteristics()) if (c.properties.write || c.properties.writeWithoutResponse) found.push(c);
+      } catch (e) {}
+      var ch = found.find(function (c) { return c.uuid === CH; }) || found[0];
+      if (!ch) { gatt.disconnect(); throw Error(L.noChannel); }
+      var l = {
+        size: 180, paced: true,
+        write: function (b) { return ch.properties.write ? ch.writeValueWithResponse(b) : ch.writeValueWithoutResponse(b); },
+        close: async function () { await wait(1000); gatt.disconnect(); }, // the printer still takes the last bytes
+        cut: async function () { gatt.disconnect(); },
+      };
+      dev.addEventListener('gattserverdisconnected', function () { l.lost = true; }, { once: true });
+      return l;
+    } };
+  }
+
+  /** The printer used before, without asking; null when the browser does not remember it (BLE: only with a Chrome flag). */
+  async function remembered(kind) {
+    if (kind === 'ble') {
+      if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
+      var dev = (await navigator.bluetooth.getDevices()).find(function (d) { return d.id === store.get('ble'); });
+      return dev ? bleTarget(dev) : null;
+    }
+    var ports = navigator.serial ? await navigator.serial.getPorts() : [];
+    return ports.length === 1 ? serialTarget(ports[0]) : null;
+  }
+  /** The browser's own list of printers: only just after a key or click. */
+  async function choose(kind) {
+    if (kind === 'ble') {
+      if (!navigator.bluetooth) throw Error(L.browser);
+      var dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SV });
+      store.set('ble', dev.id);
+      return bleTarget(dev);
+    }
     if (!navigator.serial) throw Error(L.browser);
-    var known = await navigator.serial.getPorts();
-    var port = !choose && known.length === 1 ? known[0] : await navigator.serial.requestPort();
-    await drop();
-    await port.open({ baudRate: 9600, bufferSize: 4096 });
-    for (var i = 0; i < known.length; i++) if (known[i] !== port && known[i].forget) await known[i].forget(); // one printer is remembered
-    var l = {
-      name: 'Bluetooth SPP', size: 2048,
-      write: async function (b) { var w = port.writable.getWriter(); try { await w.write(b); } finally { w.releaseLock(); } },
-      close: function () { return port.close(); },
-    };
-    port.addEventListener('disconnect', function () { lost(l); });
-    return l;
+    var port = await navigator.serial.requestPort();
+    for (var old of await navigator.serial.getPorts()) if (old !== port && old.forget) await old.forget(); // one printer is remembered
+    return serialTarget(port);
   }
-  async function ble() {
-    if (!navigator.bluetooth) throw Error(L.browser);
-    var dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SV });
-    await drop();
-    var gatt = await dev.gatt.connect(), found = [];
-    try {
-      for (var s of await gatt.getPrimaryServices()) for (var c of await s.getCharacteristics()) if (c.properties.write || c.properties.writeWithoutResponse) found.push(c);
-    } catch (e) {}
-    var ch = found.find(function (c) { return c.uuid === CH; }) || found[0];
-    if (!ch) { gatt.disconnect(); throw Error(L.noChannel); }
-    var l = {
-      name: dev.name || 'BLE', size: 180, paced: true,
-      write: function (b) { return ch.properties.write ? ch.writeValueWithResponse(b) : ch.writeValueWithoutResponse(b); },
-      close: async function () { gatt.disconnect(); },
-    };
-    dev.addEventListener('gattserverdisconnected', function () { lost(l); }, { once: true });
-    return l;
+  function use(t) { target = t; store.set('kind', t.kind); drawLink(); }
+
+  async function join() {
+    if (link && !link.lost) return;
+    // another computer may be printing: try again for a while
+    for (var until = Date.now() + 30000; ;) {
+      try { link = await target.open(); drawLink(); return; } catch (e) {
+        console.error(e);
+        if (Date.now() > until) throw Error(L.busy + ' (' + e.message + ')');
+        say(L.trying, 'wait'); await wait(1500);
+      }
+    }
   }
-  async function connect(kind, choose) {
-    link = kind === 'ble' ? await ble() : await serial(choose);
-    store.set('kind', kind); drawLink();
+  async function release(cut) {
+    var l = link; link = null;
+    if (l) { try { await (cut || l.lost ? l.cut() : l.close()); } catch (e) { console.error(e); } }
+    drawLink();
   }
 
   // ---- print ----
-  function settings() { return new URLSearchParams(FIELDS.map(function (k) { return [k, $('xp_' + k).value]; })); }
+  function settings() { return new URLSearchParams(FIELDS.map(function (k) { return [k, value(k)]; })); }
   async function job(name) {
     var r = await fetch('/waybill/label/' + name + '.tspl?' + settings(), { credentials: 'same-origin' });
     if (!r.ok || !/octet-stream/.test(r.headers.get('content-type'))) { var e = await r.json().catch(function () { return {}; }); throw Error(e.error || L.offline); }
@@ -74,32 +126,45 @@ var XP420B = (function () {
   // Bluetooth LE has no flow control up to the printer: data sent faster than it can take is lost without an error, and a label with
   // missing bytes never prints. So BLE sends at most xp_ble KB a second (SPP waits for the printer by itself).
   async function write(bytes) {
-    var l = link, gap = l && l.paced ? l.size / Math.min(20, Math.max(1, parseFloat($('xp_ble').value) || 4)) : 0; // ms for one piece
-    try {
-      for (var i = 0; i < bytes.length; i += l.size) {
-        if (link !== l) throw Error(L.none);
-        var next = Date.now() + gap;
-        await l.write(bytes.slice(i, i + l.size)); say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait');
-        if (gap) await new Promise(function (ok) { setTimeout(ok, Math.max(0, next - Date.now())); });
-      }
-    } catch (e) { await drop(); throw e; } // a job cut in the middle: connect again before the next one
+    var l = link, gap = l.paced ? l.size / Math.min(20, Math.max(1, parseFloat($('xp_ble').value) || 4)) : 0; // ms for one piece
+    for (var i = 0; i < bytes.length; i += l.size) {
+      if (l.lost) throw Error(L.cut);
+      var next = Date.now() + gap;
+      try { await l.write(bytes.slice(i, i + l.size)); } catch (e) { console.error(e); throw Error(L.cut); }
+      say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait');
+      if (gap) await wait(Math.max(0, next - Date.now()));
+    }
   }
-  /** jobs one after another; a label is named in every message, so that a failed one can be printed again. */
-  function run(names, done, retry) {
+  /** Jobs one after another, then the connection is closed. picked: a printer being chosen; else the one in use, remembered or asked for. */
+  function run(names, done, retry, picked) {
     // asked for right away: the browser only shows its list of printers just after a key or click
-    var ready = link || waiting ? Promise.resolve() : connect(store.get('kind') || 'spp', false);
-    ready.catch(function () {});
+    if (picked || !(target || picking)) {
+      var kind = store.get('kind') || 'spp';
+      picking = (picked || remembered(kind).then(function (t) { return t || choose(kind); })).then(use).finally(function () { picking = null; });
+      picking.catch(function () {});
+    }
+    var ready = picking;
     waiting++;
     queue = queue.then(async function () {
       var left = names.slice();
       try {
-        say(L.sending, 'wait'); await ready;
-        if (!link) throw Error(L.none);
-        while (left.length) { await write(await job(left[0])); left.shift(); }
+        if (picked) await release();
+        await ready;
+        if (!target) throw Error(L.none);
+        say(L.connecting, 'wait');
+        for (var next = left[0]; ; next = left[0]) {
+          var bytes = left.length ? await job(next) : null; // made before connecting: the printer is taken for as short as possible
+          await join();
+          if (!bytes) break;
+          await write(bytes); left.shift();
+          if (!left.length) break;
+        }
         say(done, 'ok');
+        if (waiting === 1) await release();
       } catch (e) {
         console.error(e);
-        say(L.failed + ' ' + (e.name === 'NotFoundError' ? L.noChoice : e.message), 'bad', retry && retry.filter(function (l) { return left.indexOf(l.id) >= 0; }));
+        await release(true); // a job cut in the middle: connect again before the next one
+        say((names.length ? L.failed + ' ' : '') + (e.name === 'NotFoundError' ? L.noChoice : e.message), 'bad', retry && retry.filter(function (l) { return left.indexOf(l.id) >= 0; }));
       } finally { waiting--; }
     });
     return queue;
@@ -154,14 +219,17 @@ var XP420B = (function () {
 
   // ---- printer bar ----
   var saved = store.get('set') || {};
-  FIELDS.forEach(function (k) { if (saved[k] != null) $('xp_' + k).value = saved[k]; });
-  $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); store.set('set', o); });
-  function button(kind) { return function () { say(''); connect(kind, true).catch(function (e) { if (e.name !== 'NotFoundError') say(L.failed + ' ' + e.message, 'bad'); }); }; }
-  $('xpSpp').onclick = button('spp'); $('xpBle').onclick = button('ble');
+  function value(k) { var f = $('xp_' + k); return f.type === 'checkbox' ? (f.checked ? '1' : '0') : f.value; }
+  FIELDS.forEach(function (k) { if (saved[k] == null) return; var f = $('xp_' + k); if (f.type === 'checkbox') f.checked = saved[k] === '1'; else f.value = saved[k]; });
+  $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = value(k); }); store.set('set', o); });
+  // choosing also connects once, to see that the printer answers
+  $('xpSpp').onclick = function () { run([], L.chosen, null, choose('spp')); };
+  $('xpBle').onclick = function () { run([], L.chosen, null, choose('ble')); };
   $('xpTest').onclick = function () { run(['test'], L.done); };
   if (!navigator.serial) $('xpSpp').disabled = true;
   if (!navigator.bluetooth) $('xpBle').disabled = true;
   if (!navigator.serial && !navigator.bluetooth) say(L.browser, 'bad');
   drawLink();
+  if (store.get('kind')) remembered(store.get('kind')).then(function (t) { if (t && !target && !picking) use(t); }).catch(console.error);
   return { ask: ask, print: print };
 })();
