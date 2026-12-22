@@ -74,7 +74,7 @@ var XP420B = (function () {
   async function write(bytes) {
     var l = link;
     try {
-      for (var i = 0; i < bytes.length; i += l.size) { if (link !== l) throw Error(L.none); await l.write(bytes.slice(i, i + l.size)); }
+      for (var i = 0; i < bytes.length; i += l.size) { if (link !== l) throw Error(L.none); await l.write(bytes.slice(i, i + l.size)); say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait'); }
     } catch (e) { await drop(); throw e; } // a job cut in the middle: connect again before the next one
   }
   /** jobs one after another; a label is named in every message, so that a failed one can be printed again. */
@@ -100,6 +100,9 @@ var XP420B = (function () {
   function print(labels) {
     return run(labels.map(function (l) { return l.id; }), L.done + ' ' + labels.map(function (l) { return l.box_no + ' / ' + l.waybill_no; }).join(', '), labels);
   }
+
+  // leaving the page cuts the job, and the printer then waits for the rest of the picture
+  window.addEventListener('beforeunload', function (e) { if (waiting) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---- "print the label?" ----
   var open = null;
