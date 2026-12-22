@@ -6,7 +6,7 @@ var XP420B = (function () {
   var L = window.XPL, $ = function (id) { return document.getElementById(id); };
   var SV = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', 0xff00, 0x18f0, 0xfff0, 0xffe0, 0xffe5, 0xae30, 0xfee7];
   var CH = '49535343-8841-43f4-a8d4-ecbe34729bb3';
-  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble', 'off'];
+  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble', 'spp', 'off'];
   var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0, printingUntil = 0, idle = null, asking = null;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem('xp_' + k)); } catch (e) { return null; } },
@@ -35,7 +35,7 @@ var XP420B = (function () {
   }
 
   // ---- printer: chosen once; stays connected, or disconnects xp_off seconds after a print so that other computers can use it ----
-  // target = { kind, name, open() } the chosen printer; link = { size, paced, write(), close(), lost } the open connection
+  // target = { kind, name, open() } the chosen printer; link = { size, rate, write(), close(), lost } the open connection
   function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
   function within(ms, p) { return Promise.race([p, wait(ms).then(function () { throw Error(L.noAnswer); })]); }
 
@@ -53,12 +53,12 @@ var XP420B = (function () {
       // kept reading while connected: the answers to status(), and the only sign that a Bluetooth link was lost
       var reader = null, heard = null;
       var l = {
-        size: 2048,
+        size: 512, rate: 'spp',
         // TSPL <ESC>!? : the printer answers with one byte, also without paper; null = no answer
-        status: async function () {
+        status: async function (ms) {
           var got = new Promise(function (ok) { heard = ok; });
           await l.write(new Uint8Array([27, 33, 63]));
-          return Promise.race([got, wait(3000).then(function () { return null; })]);
+          return Promise.race([got, wait(ms || 3000).then(function () { return null; })]);
         },
         write: async function (b) { var w = port.writable.getWriter(); try { await within(60000, w.write(b)); } finally { w.releaseLock(); } },
         close: async function () { l.closed = true; if (reader) reader.cancel().catch(function () {}); await within(10000, port.close()); }, // only after the label is out: throws away what is still waiting
@@ -95,7 +95,7 @@ var XP420B = (function () {
       var ch = found.find(function (c) { return c.uuid === CH; }) || found[0];
       if (!ch) { gatt.disconnect(); throw Error(L.noChannel); }
       var l = {
-        size: 180, paced: true,
+        size: 180, rate: 'ble',
         write: function (b) { return ch.properties.write ? ch.writeValueWithResponse(b) : ch.writeValueWithoutResponse(b); },
         close: async function () { gatt.disconnect(); },
         cut: async function () { gatt.disconnect(); },
@@ -157,9 +157,24 @@ var XP420B = (function () {
   async function check() {
     if (!link || !link.status) return;
     var s = null; try { s = await link.status(); } catch (e) { console.error(e); }
-    if (s === null) { step(L.silent); return; }
+    if (s === null) { step(L.silent); if (link.answered) await fill(); return; }
+    link.answered = true;
     var bad = STATUS.filter(function (x) { return s & x[0]; }).map(function (x) { return L[x[1]]; });
     step(L.answers + ' ' + (bad.join(', ') || L.stReady) + ' [' + s + ']');
+  }
+  // It answered before and not after the label: bytes were lost and it still waits for the rest of the picture. White dots fill it up
+  // until it answers again; how many it took is how many were lost. Saves turning the printer off and on.
+  async function fill() {
+    say(L.filling, 'wait');
+    try {
+      for (var n = 0, white = new Uint8Array(512).fill(255); n < 122880;) {
+        for (var i = 0; i < 8; i++, n += 512) { await link.write(white); await wait(50); }
+        if (await link.status(500) === null) continue;
+        await link.write(new TextEncoder().encode('\r\nCLS\r\n'));
+        step(L.lost + ' ≤ ' + n); say(L.unstuck, 'bad'); return;
+      }
+    } catch (e) { console.error(e); }
+    say(L.stuck, 'bad');
   }
   /** After the label is out, unless the next one is waiting. */
   function checkLater() {
@@ -177,16 +192,30 @@ var XP420B = (function () {
     if (!r.ok || !/octet-stream/.test(r.headers.get('content-type'))) { var e = await r.json().catch(function () { return {}; }); throw Error(e.error || L.offline); }
     return new Uint8Array(await r.arrayBuffer());
   }
-  // Bluetooth LE has no flow control up to the printer: data sent faster than it can take is lost without an error, and a label with
-  // missing bytes never prints. So BLE sends at most xp_ble KB a second (SPP waits for the printer by itself).
+  /** Shows the picture of a label job, made from the very bytes that are sent, and returns how much of it is black (%). */
+  function picture(bytes) {
+    var c = $('xpPic'), m = /BITMAP 0,0,(\d+),(\d+),0,/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 300)));
+    c.hidden = !m; if (!m) return null;
+    var wb = Number(m[1]), h = Number(m[2]), at = m.index + m[0].length, black = 0;
+    c.width = wb * 8; c.height = h;
+    var g = c.getContext('2d'), im = g.createImageData(c.width, h);
+    for (var i = 0; i < c.width * h; i++) {
+      var on = !(bytes[at + (i >> 3)] & (128 >> (i & 7))); if (on) black++;
+      im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = on ? 0 : 255; im.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    return black / (c.width * h) * 100;
+  }
+  // Data sent faster than the printer can take is lost without an error, and a label with missing bytes never prints (the small test
+  // label does). So at most xp_ble / xp_spp KB are sent a second.
   async function write(bytes) {
-    var l = link, gap = l.paced ? l.size / Math.min(20, Math.max(1, parseFloat($('xp_ble').value) || 4)) : 0; // ms for one piece
+    var l = link, f = $('xp_' + l.rate), gap = l.size / Math.min(Number(f.max), Math.max(1, parseFloat(f.value) || Number(f.defaultValue))); // ms for one piece
     for (var i = 0; i < bytes.length; i += l.size) {
       if (l.lost) throw Error(L.cut);
       var next = Date.now() + gap;
       try { await l.write(bytes.slice(i, i + l.size)); } catch (e) { console.error(e); step(L.stepSend + ' ' + i + '/' + bytes.length + ' ✖ ' + e.name + ': ' + e.message); throw Error(L.cut); }
       say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait');
-      if (gap) await wait(Math.max(0, next - Date.now()));
+      await wait(Math.max(0, next - Date.now()));
     }
     step(L.stepSend + ' ' + bytes.length);
   }
@@ -210,7 +239,10 @@ var XP420B = (function () {
         say(L.connecting, 'wait');
         for (var next = left[0]; ; next = left[0]) {
           var bytes = left.length ? await job(next) : null; // made before connecting: the printer is taken for as short as possible
-          if (bytes) step(L.stepJob);
+          if (bytes) {
+            var ink = picture(bytes); step(L.stepJob + (ink === null ? '' : ' ' + L.ink + ' ' + ink.toFixed(1) + '%'));
+            if (ink !== null && ink < 0.2) throw Error(L.blank); // never feed an empty sheet
+          }
           await join();
           if (!bytes) break;
           if (Date.now() < printingUntil) { say(L.printing, 'wait'); await wait(printingUntil - Date.now()); }
