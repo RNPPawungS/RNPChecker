@@ -158,9 +158,9 @@ var XP420B = (function () {
     if (!r.ok || !/octet-stream/.test(r.headers.get('content-type'))) { var e = await r.json().catch(function () { return {}; }); throw Error(e.error || L.offline); }
     return new Uint8Array(await r.arrayBuffer());
   }
-  /** Shows the picture of a label job, drawn from the very bytes that are sent, and returns how much of it is black (%); null = no picture. */
-  function picture(bytes) {
-    var c = $('xpPic'), text = function (a, b) { return new TextDecoder('latin1').decode(bytes.subarray(a, b)); };
+  /** How much of a label job's picture is black (%), read from the very bytes that are sent; null = no picture. */
+  function inkOf(bytes) {
+    var text = function (a, b) { return new TextDecoder('latin1').decode(bytes.subarray(a, b)); };
     var size = /SIZE ([\d.]+) mm,([\d.]+) mm/.exec(text(0, 100)), W = Math.ceil(Number(size[1])) * 8, H = Math.round(Number(size[2]) * 8), black = 0, found = false;
     var on = new Uint8Array(W * H);
     for (var i = 0, m; i < bytes.length; i++) {
@@ -174,11 +174,8 @@ var XP420B = (function () {
         i += m[0].length; found = true;
       }
     }
-    c.hidden = !found; if (!found) return null;
-    c.width = W; c.height = H;
-    var g = c.getContext('2d'), im = g.createImageData(W, H);
-    for (var k = 0; k < W * H; k++) { black += on[k]; im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = on[k] ? 0 : 255; im.data[k * 4 + 3] = 255; }
-    g.putImageData(im, 0, 0);
+    if (!found) return null;
+    for (var k = 0; k < W * H; k++) black += on[k];
     return black / (W * H) * 100;
   }
   // Data sent faster than the printer can take is lost without an error, and a label with missing bytes never prints (the small test
@@ -215,7 +212,7 @@ var XP420B = (function () {
         for (var next = left[0]; ; next = left[0]) {
           var bytes = left.length ? await job(next) : null; // made before connecting: the printer is taken for as short as possible
           if (bytes) {
-            var ink = picture(bytes); step(L.stepJob + (ink === null ? '' : ' ' + L.ink + ' ' + ink.toFixed(1) + '%'));
+            var ink = inkOf(bytes); step(L.stepJob + (ink === null ? '' : ' ' + L.ink + ' ' + ink.toFixed(1) + '%'));
             if (ink !== null && ink < 0.2) throw Error(L.blank); // never feed an empty sheet
           }
           await join();
