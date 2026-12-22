@@ -45,6 +45,8 @@
     r.ck.onchange = draw;
     $('rows').appendChild(tr); rows.push(r);
   }
+  // same as barcode.js boxKey: 81000-1 and 810001 are the same box
+  function boxKey(v) { return v.toUpperCase().replace(/^(\d{5})-(\d{1,3})$/, '$1$2'); }
   function draw() {
     var seen = {}, n = 0, bad = 0;
     rows.forEach(function (r) {
@@ -53,9 +55,9 @@
         bad++; tag = ['t-error', !r.template && !w && !b ? L.noTpl : !w ? L.noWb : (r.warn || L.noBox)]; r.ck.checked = false;
         if (r.boxes && !b) note.push(r.boxes.join(', '));
       } else if (r.ck.checked && seen[w]) tag = ['t-error', L.dup];
-      else if (o && o.toUpperCase() === b.toUpperCase()) tag = ['t-unchanged', L.same];
+      else if (o && boxKey(o) === boxKey(b)) tag = ['t-unchanged', L.same];
       else if (o) { tag = ['t-error', L.badBox]; note.push(L.inData + ': ' + o); }
-      else if (inBox[b]) { tag = ['t-error', L.badAwb]; note.push(L.inData + ': ' + inBox[b].slice(0, 5).join(', ')); }
+      else if (inBox[boxKey(b)]) { tag = ['t-error', L.badAwb]; note.push(L.inData + ': ' + inBox[boxKey(b)].slice(0, 5).join(', ')); }
       if (r.ck.checked) { n++; seen[w] = 1; }
       if (r.ocr) note.push(L.ocr);
       r.ck.disabled = !w || !b;

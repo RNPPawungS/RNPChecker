@@ -15,7 +15,7 @@
 
 // Thai Kedmanee key -> English key
 const TH = {
-  'ๅ': '1', '/': '2', '-': '3', 'ภ': '4', 'ถ': '5', 'ุ': '6', 'ึ': '7', 'ค': '8', 'ต': '9', 'จ': '0',
+  'ๅ': '1', '/': '2', '-': '3', 'ภ': '4', 'ถ': '5', 'ุ': '6', 'ึ': '7', 'ค': '8', 'ต': '9', 'จ': '0', 'ข': '-', 'ช': '=',
   '+': '!', '๑': '@', '๒': '#', '๓': '$', '๔': '%', 'ู': '^', '฿': '&', '๕': '*', '๖': '(', '๗': ')', '๘': '_', '๙': '+',
   'ๆ': 'q', 'ไ': 'w', 'ำ': 'e', 'พ': 'r', 'ะ': 't', 'ั': 'y', 'ี': 'u', 'ร': 'i', 'น': 'o', 'ย': 'p', 'บ': '[', 'ล': ']', 'ฃ': '\\',
   'ฟ': 'a', 'ห': 's', 'ก': 'd', 'ด': 'f', 'เ': 'g', '้': 'h', '่': 'j', 'า': 'k', 'ส': 'l', 'ว': ';', 'ง': "'",
@@ -53,4 +53,15 @@ const best = (fs) => fs[fs.length - 1];
 /** A waybill number to store or search (data page, uploads): extra characters and Codabar letters removed. */
 const waybill = (v, { layout = true } = {}) => { const s = layout ? clean(v) : strip(v); return codabar(s) || s; };
 
-module.exports = { TH, fixLayout, strip, clean, codabar, forms, best, waybill };
+/**
+ * Sub-boxes: a box is 5 digits, a sub-box adds "-n" (51000-1). A scanner or OCR may drop the dash (510001): both are the same box.
+ * subBox: the other spelling, or null. boxForms: every spelling to look up. boxKey: to compare two box numbers.
+ */
+const subBox = (v) => {
+  let m = /^(\d{5})-(\d{1,3})$/.exec(v); if (m) return m[1] + m[2];
+  m = /^(\d{5})(\d{1,3})$/.exec(v); return m ? `${m[1]}-${m[2]}` : null;
+};
+const boxForms = (fs) => [...new Set(fs.flatMap((f) => [f, subBox(f)]).filter(Boolean))];
+const boxKey = (v) => strip(v).toUpperCase().replace(/^(\d{5})-(\d{1,3})$/, '$1$2');
+
+module.exports = { TH, fixLayout, strip, clean, codabar, forms, best, waybill, boxForms, boxKey };
