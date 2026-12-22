@@ -6,8 +6,8 @@ var XP420B = (function () {
   var L = window.XPL, $ = function (id) { return document.getElementById(id); };
   var SV = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', 0xff00, 0x18f0, 0xfff0, 0xffe0, 0xffe5, 0xae30, 0xfee7];
   var CH = '49535343-8841-43f4-a8d4-ecbe34729bb3';
-  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble', 'fast'];
-  var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0;
+  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble'];
+  var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0, printingUntil = 0, idle = null;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem('xp_' + k)); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem('xp_' + k, JSON.stringify(v)); } catch (e) {} },
@@ -26,7 +26,7 @@ var XP420B = (function () {
     $('xpName').textContent = link ? L.connected + ' ' + target.name : target ? L.ready + ' ' + target.name : L.none;
   }
 
-  // ---- printer: chosen once, connected only while printing, so that other computers can use it in between ----
+  // ---- printer: chosen once, connected to print and until the label is out, so that other computers can use it in between ----
   // target = { kind, name, open() } the chosen printer; link = { size, paced, write(), close(), lost } the open connection
   function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
   function within(ms, p) { return Promise.race([p, wait(ms).then(function () { throw Error(L.noAnswer); })]); }
@@ -66,7 +66,7 @@ var XP420B = (function () {
       var l = {
         size: 180, paced: true,
         write: function (b) { return ch.properties.write ? ch.writeValueWithResponse(b) : ch.writeValueWithoutResponse(b); },
-        close: async function () { await wait(1000); gatt.disconnect(); }, // the printer still takes the last bytes
+        close: async function () { gatt.disconnect(); },
         cut: async function () { gatt.disconnect(); },
       };
       dev.addEventListener('gattserverdisconnected', function () { l.lost = true; }, { once: true });
@@ -103,7 +103,7 @@ var XP420B = (function () {
     if (link && !link.lost) return;
     // another computer may be printing: try again for a while
     for (var until = Date.now() + 30000; ;) {
-      try { link = await target.open(); drawLink(); return; } catch (e) {
+      try { link = await target.open(); drawLink(); await wait(500); return; } catch (e) {
         console.error(e);
         if (Date.now() > until) throw Error(L.busy + ' (' + e.message + ')');
         say(L.trying, 'wait'); await wait(1500);
@@ -117,7 +117,14 @@ var XP420B = (function () {
   }
 
   // ---- print ----
-  function settings() { return new URLSearchParams(FIELDS.map(function (k) { return [k, value(k)]; })); }
+  // The printer does not say when a label is out. The xp420b project saw it stop when data came while it was printing, and
+  // disconnecting early may lose what it has not read yet, so both wait for the time a label takes.
+  function printMs() { return (Number($('xp_h').value) + Number($('xp_gap').value)) / (Math.max(2, Number($('xp_spd').value)) * 25.4) * 1000 + 2000; }
+  function releaseLater() {
+    clearTimeout(idle);
+    idle = setTimeout(function () { queue = queue.then(function () { if (!waiting) return release(); }); }, Math.max(0, printingUntil - Date.now()) + 4000);
+  }
+  function settings() { return new URLSearchParams(FIELDS.map(function (k) { return [k, $('xp_' + k).value]; })); }
   async function job(name) {
     var r = await fetch('/waybill/label/' + name + '.tspl?' + settings(), { credentials: 'same-origin' });
     if (!r.ok || !/octet-stream/.test(r.headers.get('content-type'))) { var e = await r.json().catch(function () { return {}; }); throw Error(e.error || L.offline); }
@@ -144,7 +151,7 @@ var XP420B = (function () {
       picking.catch(function () {});
     }
     var ready = picking;
-    waiting++;
+    waiting++; clearTimeout(idle);
     queue = queue.then(async function () {
       var left = names.slice();
       try {
@@ -156,11 +163,12 @@ var XP420B = (function () {
           var bytes = left.length ? await job(next) : null; // made before connecting: the printer is taken for as short as possible
           await join();
           if (!bytes) break;
-          await write(bytes); left.shift();
+          if (Date.now() < printingUntil) { say(L.printing, 'wait'); await wait(printingUntil - Date.now()); }
+          await write(bytes); printingUntil = Date.now() + printMs(); left.shift();
           if (!left.length) break;
         }
         say(done, 'ok');
-        if (waiting === 1) await release();
+        if (waiting === 1) releaseLater();
       } catch (e) {
         console.error(e);
         await release(true); // a job cut in the middle: connect again before the next one
@@ -174,7 +182,7 @@ var XP420B = (function () {
   }
 
   // leaving the page cuts the job, and the printer then waits for the rest of the picture
-  window.addEventListener('beforeunload', function (e) { if (waiting) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (waiting || Date.now() < printingUntil) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---- "print the label?" ----
   var open = null;
@@ -219,9 +227,8 @@ var XP420B = (function () {
 
   // ---- printer bar ----
   var saved = store.get('set') || {};
-  function value(k) { var f = $('xp_' + k); return f.type === 'checkbox' ? (f.checked ? '1' : '0') : f.value; }
-  FIELDS.forEach(function (k) { if (saved[k] == null) return; var f = $('xp_' + k); if (f.type === 'checkbox') f.checked = saved[k] === '1'; else f.value = saved[k]; });
-  $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = value(k); }); store.set('set', o); });
+  FIELDS.forEach(function (k) { if (saved[k] == null) return; $('xp_' + k).value = saved[k]; });
+  $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); store.set('set', o); });
   // choosing also connects once, to see that the printer answers
   $('xpSpp').onclick = function () { run([], L.chosen, null, choose('spp')); };
   $('xpBle').onclick = function () { run([], L.chosen, null, choose('ble')); };

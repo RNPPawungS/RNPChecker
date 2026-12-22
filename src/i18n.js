@@ -573,7 +573,7 @@ const EN = {
   "ไม่ใช่": "No",
   "เลือกเครื่องพิมพ์ Bluetooth (SPP)": "Choose printer: Bluetooth (SPP)",
   "เลือกเครื่องพิมพ์ BLE": "Choose printer: BLE",
-  "โหมดเร็ว: ส่งเฉพาะส่วนที่มีหมึก": "Fast mode: send only the inked areas",
+  "รอเครื่องพิมพ์พิมพ์ใบก่อนหน้าให้เสร็จ...": "Waiting for the label before to finish printing...",
   "เชื่อมต่อเองเมื่อสั่งพิมพ์ และตัดการเชื่อมต่อหลังพิมพ์ เพื่อให้เครื่องอื่นใช้เครื่องพิมพ์ต่อได้ · แบบ SPP เลือกเครื่องพิมพ์ครั้งเดียว · แบบ BLE เบราว์เซอร์จะให้เลือกใหม่เมื่อโหลดหน้าใหม่": "Connects by itself to print and disconnects afterwards, so that other computers can use the printer · SPP: choose the printer once · BLE: the browser asks again after the page is loaded again",
   "พร้อมพิมพ์:": "Ready:",
   "เลือกเครื่องพิมพ์แล้ว และเชื่อมต่อได้": "Printer chosen, the connection works",
