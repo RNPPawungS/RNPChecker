@@ -1,0 +1,33 @@
+<%- include('_head') %>
+<div class="phead"><h1><%= t('จัดการข้อมูล') %></h1>
+  <div class="row acts"><a class="btn" href="/data/waybill"><%- icon('upload') %>Import Waybill (PDF)</a></div></div>
+<div class="tabs"><a href="/data">Dispatch Check</a><a href="/data/dimension"><%= t('ชั่งน้ำหนัก') %></a><a href="/data/waybill/labels" class="on"><%= t('ใบปะหน้า') %></a></div>
+<%- include('_printer') %>
+<form class="card filters" method="get">
+  <input name="q" placeholder="Box No. / Waybill No." value="<%= q %>">
+  <select name="state"><option value=""><%= t('ทุกสถานะ') %></option><% Object.keys(STATES).forEach(function (k) { %><option value="<%= k %>" <%= state===k?'selected':'' %>><%= t(STATES[k]) %></option><% }) %></select>
+  <button class="btn"><%= t('ค้นหา') %></button><a class="btn ghost" href="/data/waybill/labels"><%= t('ล้าง') %></a>
+</form>
+<div class="card table">
+<div class="tbar"><span><%- t.h('ทั้งหมด <b>{n}</b> รายการ', { n: total.toLocaleString() }) %></span><% if (days) { %><span class="muted sm"><%= t('ไฟล์ถูกลบอัตโนมัติหลัง {n} วัน', { n: days }) %></span><% } %></div>
+<div class="scroll"><table>
+<thead><tr><th>Box No.</th><th>Waybill No.</th><th>Google Sheet</th><th>Import</th><th></th></tr></thead>
+<tbody>
+<% const TAG = { pending: 't-unchanged', match: 't-inserted', mismatch: 't-error', missing: 'pending', noawb: 'pending' }; %>
+<% rows.forEach(function (r) { %><tr>
+  <td class="mono"><b><%= r.box_no %></b></td><td class="mono"><%= r.waybill_no %></td>
+  <td><span class="tag <%= TAG[r.sheet_state] %>"><%= t(STATES[r.sheet_state]) %></span><% if (r.sheet_note) { %> <span class="sm"><%= t('ใน Sheet') %> <%= r.sheet_note %></span><% } %></td>
+  <td class="muted sm nowrap"><%= dmy(r.created_at) %></td>
+  <td class="nowrap"><a class="btn ghost sm" href="/waybill/label/<%= r.id %>.pdf" target="_blank" rel="noopener">PDF</a>
+    <button type="button" class="btn sm" data-print="<%= JSON.stringify({ id: r.id, box_no: r.box_no, waybill_no: r.waybill_no }) %>"><%= t('พิมพ์') %></button></td>
+</tr><% }) %>
+<% if (!rows.length) { %><tr><td colspan="5" class="muted center"><%= t('ไม่พบข้อมูล') %></td></tr><% } %>
+</tbody></table></div>
+<% if (pages>1) { const p = (n)=>'?'+new URLSearchParams({q,state,page:n}); %>
+<div class="pager"><% if (page>1) { %><a href="<%= p(page-1) %>"><%= t('‹ ก่อนหน้า') %></a><% } %><span><%= t('หน้า {page} / {pages}', { page, pages }) %></span><% if (page<pages) { %><a href="<%= p(page+1) %>"><%= t('ถัดไป ›') %></a><% } %></div>
+<% } %>
+</div>
+<script>
+document.querySelectorAll('[data-print]').forEach(function (b) { b.addEventListener('click', function () { XP420B.print([JSON.parse(b.dataset.print)]); }); });
+</script>
+<%- include('_foot') %>

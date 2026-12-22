@@ -3,7 +3,7 @@
   <h1><%= t('จัดการข้อมูล') %></h1>
   <div class="row acts"><a class="btn" href="/checker?tab=dim"><%- icon('box') %><%= t('3. บันทึก Dimension') %></a></div>
 </div>
-<div class="tabs"><a href="/data">Dispatch Check</a><a href="/data/dimension" class="on"><%= t('ชั่งน้ำหนัก') %></a></div>
+<div class="tabs"><a href="/data">Dispatch Check</a><a href="/data/dimension" class="on"><%= t('ชั่งน้ำหนัก') %></a><a href="/data/waybill/labels"><%= t('ใบปะหน้า') %></a></div>
 <% if (!driveOn) { %><div class="flash warn"><%= t('ยังไม่ได้ตั้งค่า Google Drive (GOOGLE_DRIVE_FOLDER_ID)') %> · <%= t('รูปจะรออยู่บน server จนกว่าจะตั้งค่า') %></div><% } %>
 <% if (Number(queue.pending) || Number(queue.error)) { %>
 <div class="flash <%= Number(queue.error) ? 'warn' : 'info' %> row" style="justify-content:space-between">

@@ -48,7 +48,7 @@ function memory() {
   };
 }
 
-module.exports = function maintenance(app, { db, auth, admin, flash, log }) {
+module.exports = function maintenance(app, { db, auth, admin, flash, log, waybill }) {
   const getKeep = async () => {
     try {
       const [[r]] = await db.query("SELECT v FROM app_settings WHERE k='log_keep'");
@@ -128,6 +128,7 @@ module.exports = function maintenance(app, { db, auth, admin, flash, log }) {
       } catch (e) { lastPurge = null; }
 
       res.render('maintenance', {
+        templates: await waybill.list(),
         disks, mem: memory(), tables, dbName, version, dbSize, logs, keep, lastPurge,
         keeps: Object.entries(KEEP).map(([k, [label]]) => ({ k, label })),
         canEdit: canEdit(req.user), owners: OWNERS,

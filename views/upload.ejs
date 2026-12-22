@@ -17,6 +17,7 @@
       </div>
       <% if (sheet.lastError) { %><div class="serr"><%- icon('alert') %> <%= t(sheet.lastError) %></div><% } %>
       <% if (sheet.checks && sheet.checks.lastError) { %><div class="serr"><%- icon('alert') %> <%= t('เขียนผลเช็คลง Sheet ไม่สำเร็จ: ') %><%= t(sheet.checks.lastError) %></div><% } %>
+      <% if (sheet.labels && sheet.labels.lastError) { %><div class="serr"><%- icon('alert') %> <%= t('เขียน ocr_box / ocr_waybill ลง Sheet ไม่สำเร็จ: ') %><%= t(sheet.labels.lastError) %></div><% } %>
     <% } %>
   </div>
   <% if (sheet.enabled && user.role === 'admin') { %>

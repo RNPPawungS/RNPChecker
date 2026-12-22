@@ -10,7 +10,7 @@ function dmy(v) {
   return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ' ' + m[4] : ''}` : (v ?? '');
 }
 
-module.exports = function registerChecker(app, { db, auth, sheet = null }) {
+module.exports = function registerChecker(app, { db, auth, sheet = null, labels = null }) {
   const json = express.json({ limit: '10kb' });
 
   // OK checks only (Ref Check found, Cross Ref Check match) go back to the Google Sheet (sheet.js recordCheck).
@@ -96,6 +96,10 @@ module.exports = function registerChecker(app, { db, auth, sheet = null }) {
       out = { result: 'not_found', input: q,
         message: (type === 'waybill' ? 'ไม่พบ Waybill No. นี้' : type === 'box' ? 'ไม่พบ Box No. นี้' : 'ไม่พบทั้ง Waybill No. และ Box No.') + on
           + await otherDate(type !== 'box' ? qs : null, type !== 'waybill' ? qs : null, day) };
+    }
+    if (out.result === 'found' && labels) { // labels from an imported PDF: the page asks to print them
+      const l = await labels.forCheck(out.box_no, wb ? [wb.waybill_no] : box.map((r) => r.waybill_no));
+      out.labels = l.labels; out.wrong_labels = l.wrong;
     }
     out.date = day ? dmy(day) : null;
     // found: the Waybill scanned, or every Waybill of the Box scanned

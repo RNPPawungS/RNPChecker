@@ -13,6 +13,7 @@ const ACTIONS = {
   data_delete: ['data', 'ลบรายการ'],
   import: ['file', 'Import ข้อมูล'],
   import_sheet: ['file', 'Import ผ่าน Google Sheet (Connector)'],
+  import_waybill: ['file', 'Import Waybill (PDF)'],
   export: ['file', 'ส่งออก Excel'],
   template: ['file', 'ดาวน์โหลด Template'],
   user_add: ['users', 'เพิ่มผู้ใช้'],
@@ -25,8 +26,10 @@ const ACTIONS = {
   dim_delete: ['data', 'ลบข้อมูลชั่งน้ำหนัก'],
   dim_export: ['file', 'ส่งออก Excel (ชั่งน้ำหนัก)'],
   dim_map: ['file', 'Map ไฟล์ Dimension'],
+  label_print: ['check', 'พิมพ์ waybill label'],
   log_keep: ['maint', 'ตั้งค่าเก็บ log'],
   log_purge: ['maint', 'Purge log'],
+  waybill_template: ['maint', 'Template ใบปะหน้า (Import Waybill)'],
 };
 const GROUPS = { auth: 'เข้าสู่ระบบ / ออกจากระบบ', data: 'เพิ่ม / แก้ไข / ลบข้อมูล', file: 'Import / Export', users: 'จัดการผู้ใช้', check: 'Checker', maint: 'Maintenance' };
 const ROLE = { admin: 'ผู้ดูแล', user: 'ผู้ใช้' };
@@ -60,6 +63,7 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
         return t('{n} รายการ', { n: n(m.n) }) + ' · ' + (scope.length ? scope.join(' · ') : t('ไม่ได้เลือกขอบเขตข้อมูล (ทั้งหมด)'));
       }
       case 'import':
+      case 'import_waybill':
         if (m.failed) return `${m.file || ''} · ${t('ล้มเหลว')}` + (m.msg ? `: ${t(m.msg)}` : '');
         return `${m.file} · ` + t('ทั้งหมด {n} · เพิ่มใหม่ {a} · อัปเดต {u} · ไม่เปลี่ยน {s} · ผิดพลาด {e}',
           { n: n(m.n), a: n(m.inserted), u: n(m.updated), s: n(m.unchanged), e: n(m.error) });
@@ -90,6 +94,8 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
         }
         return `${r.corder === 'bw' ? 'Box → Waybill' : 'Waybill → Box'}: ${r.in1} / ${r.in2} · ${res}`;
       }
+      case 'label_print': return `Box No. ${m.box} · Waybill No. ${m.wb}`;
+      case 'waybill_template': return `${t({ add: 'เพิ่ม', edit: 'แก้ไข', delete: 'ลบ' }[m.op] || m.op)}: ${m.name}`;
       case 'log_keep': return `${t(KEEP[m.from] || m.from)} → ${t(KEEP[m.to] || m.to)}`;
       case 'log_purge': return (m.auto ? t('อัตโนมัติ') + ' · ' : '') + t('เก่ากว่า {p}', { p: t(KEEP[m.keep] || m.keep) }) + ' · '
         + t('ลบ {n} รายการ', { n: n(Number(m.activity_logs || 0) + Number(m.check_logs || 0)) })

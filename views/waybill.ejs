@@ -1,0 +1,108 @@
+<%- include('_head') %>
+<p><a href="/data"><%= t('‹ กลับไปหน้าจัดการข้อมูล') %></a></p>
+<div class="phead"><div><h1><%= t('Import Waybill (PDF)') %></h1><p><%= t('ส่งไฟล์ใบปะหน้า (PDF) ระบบจะอ่าน Waybill No. และ Box No. ทีละหน้า ให้ตรวจก่อนบันทึก') %></p></div>
+  <div class="row"><a class="btn ghost" href="/data/waybill/labels"><%- icon('box') %><%= t('ใบปะหน้า') %></a>
+  <% if (user.role === 'admin') { %><a class="btn ghost" href="/maintenance#waybill"><%- icon('server') %><%= t('ตั้งค่า template') %></a><% } %></div></div>
+<div class="flash error" id="err" role="alert" hidden></div>
+<form class="card wbform" id="f">
+  <label><span><%= t('ไฟล์ใบปะหน้า (PDF)') %></span><input type="file" name="file" accept=".pdf,application/pdf" required></label>
+  <label><span>Template</span><select name="template"><option value=""><%= t('ตรวจหาอัตโนมัติ') %></option><% templates.forEach(x => { %><option value="<%= x.id %>"><%= x.name %></option><% }) %></select></label>
+  <label><span>Operation Date</span><input class="dp" name="date" placeholder="dd/mm/yyyy" required autocomplete="off"></label>
+  <button class="btn" id="go"><%- icon('upload') %><span><%= t('อ่านไฟล์') %></span></button>
+</form>
+<div class="card" id="prog" hidden><div class="progress"><b class="sm" id="ptext"></b><div class="bar"><span id="pbar"></span></div></div></div>
+<div class="card table" id="res" hidden>
+  <div class="mapsum wbsum"><div><b id="nall">0</b><span><%= t('หน้าทั้งหมด') %></span></div><div class="g"><b id="nok">0</b><span><%= t('อ่านครบ') %></span></div><div class="r"><b id="nbad">0</b><span><%= t('ต้องแก้ไข') %></span></div></div>
+  <div class="tbar"><label class="sm"><input type="checkbox" id="only"> <%= t('แสดงเฉพาะที่ต้องตรวจ') %></label>
+    <button class="btn" type="button" id="save" disabled></button></div>
+  <div class="scroll"><table class="wbt"><thead><tr><th></th><th class="num"><%= t('หน้า|page') %></th><th>Template</th><th>Waybill No.</th><th>Box No.</th><th><%= t('สถานะ') %></th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<script>
+(function () {
+  var L = <%- JSON.stringify({
+    sending: t('กำลังส่งไฟล์...'), reading: t('กำลังอ่านหน้า {p} / {n}'), done: t('อ่านเสร็จแล้ว {n} หน้า'), fail: t('ส่งไฟล์ไม่สำเร็จ กรุณาลองใหม่'),
+    noTpl: t('ไม่ตรงกับ template ใด'), noWb: t('อ่าน Waybill No. ไม่ได้'), noBox: t('อ่าน Box No. ไม่ได้'), ocr: t('อ่านจากรูปภาพ กรุณาเทียบกับรูป'),
+    isNew: t('เพิ่มใหม่'), same: t('ไม่เปลี่ยนแปลง'), badBox: t('Box No ใน pdf ไม่ถูกต้อง'), badAwb: t('AWB ใน pdf ไม่ถูกต้อง'), inData: t('ในระบบ'), dup: t('Waybill No. ซ้ำในไฟล์'), save: t('Import {n} รายการ'), saving: t('กำลังตรวจสอบและบันทึกข้อมูล...'),
+  }).replace(/</g, '\\u003c') %>;
+  var $ = function (i) { return document.getElementById(i); }, f = $('f'), rows = [], old = {}, inBox = {}, token = null, total = 0;
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function fail(msg) { $('err').textContent = msg; $('err').hidden = false; $('go').disabled = false; $('prog').hidden = true; }
+  function prog(p, text) { $('prog').hidden = false; $('pbar').style.width = p + '%'; $('ptext').textContent = text; }
+
+  function add(r) {
+    var tr = el('tr'), td = function (c) { var d = el('td', c); tr.appendChild(d); return d; };
+    r.tr = tr;
+    r.ck = td().appendChild(el('input')); r.ck.type = 'checkbox'; r.ck.checked = !!(r.waybill && r.box);
+    td('num muted').textContent = r.p; td('sm').textContent = r.template || '–';
+    r.w = td().appendChild(el('input', 'mono')); r.w.value = r.waybill; r.w.maxLength = 64;
+    var bx = td(); r.b = bx.appendChild(el('input', 'mono')); r.b.value = r.box; r.b.maxLength = 64;
+    if (r.boxes) { // several Box No. on the label: offer them
+      var dl = el('datalist'); dl.id = 'dl' + r.p; r.boxes.forEach(function (x) { dl.appendChild(el('option')).value = x; }); bx.appendChild(dl); r.b.setAttribute('list', dl.id);
+    }
+    if (r.crop) { var im = el('img', 'wbcrop'); im.src = r.crop; im.alt = ''; bx.appendChild(im); }
+    r.st = td('sm');
+    r.w.oninput = r.b.oninput = function () { r.ck.checked = !!(r.w.value.trim() && r.b.value.trim()); draw(); };
+    r.ck.onchange = draw;
+    $('rows').appendChild(tr); rows.push(r);
+  }
+  function draw() {
+    var seen = {}, n = 0, bad = 0;
+    rows.forEach(function (r) {
+      var w = r.w.value.trim(), b = r.b.value.trim(), o = old[w], tag = ['t-inserted', L.isNew], note = [];
+      if (!w || !b) {
+        bad++; tag = ['t-error', !r.template && !w && !b ? L.noTpl : !w ? L.noWb : (r.warn || L.noBox)]; r.ck.checked = false;
+        if (r.boxes && !b) note.push(r.boxes.join(', '));
+      } else if (r.ck.checked && seen[w]) tag = ['t-error', L.dup];
+      else if (o && o.toUpperCase() === b.toUpperCase()) tag = ['t-unchanged', L.same];
+      else if (o) { tag = ['t-error', L.badBox]; note.push(L.inData + ': ' + o); }
+      else if (inBox[b]) { tag = ['t-error', L.badAwb]; note.push(L.inData + ': ' + inBox[b].slice(0, 5).join(', ')); }
+      if (r.ck.checked) { n++; seen[w] = 1; }
+      if (r.ocr) note.push(L.ocr);
+      r.ck.disabled = !w || !b;
+      r.st.textContent = ''; r.st.appendChild(el('span', 'tag ' + tag[0], tag[1]));
+      if (note.length) r.st.appendChild(el('div', 'muted', note.join(' · ')));
+      r.look = tag[0] === 't-error' || !!r.ocr;
+      r.tr.hidden = $('only').checked && !r.look;
+    });
+    $('nall').textContent = rows.length; $('nok').textContent = rows.length - bad; $('nbad').textContent = bad;
+    $('save').textContent = L.save.replace('{n}', n); $('save').disabled = !token || !n;
+  }
+  $('only').onchange = draw;
+
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    $('err').hidden = true; $('res').hidden = true; $('rows').textContent = ''; $('go').disabled = true; $('only').checked = false;
+    rows = []; old = {}; inBox = {}; token = null; total = 0;
+    var x = new XMLHttpRequest(), pos = 0, over = false;
+    x.open('POST', '/data/waybill/read');
+    x.upload.onprogress = function (ev) { if (ev.lengthComputable) prog(ev.loaded / ev.total * 10, L.sending); };
+    var eat = function () {
+      var i;
+      while ((i = x.responseText.indexOf('\n', pos)) >= 0) {
+        var line = x.responseText.slice(pos, i); pos = i + 1;
+        var m; try { m = JSON.parse(line); } catch (err) { continue; }
+        if (m.error) { over = true; fail(m.error); }
+        else if (m.pages) total = m.pages;
+        else if (m.row) { add(m.row); prog(10 + m.row.p / total * 90, L.reading.replace('{p}', m.row.p).replace('{n}', total)); }
+        else if (m.done) { over = true; token = m.token; old = m.old; inBox = m.inBox; prog(100, L.done.replace('{n}', total)); $('res').hidden = false; $('go').disabled = false; draw(); }
+      }
+    };
+    x.onprogress = eat;
+    x.onload = function () { eat(); if (!over) { var d = null; try { d = JSON.parse(x.responseText); } catch (err) {} fail((d && d.error) || L.fail); } };
+    x.onerror = function () { fail(L.fail); };
+    prog(0, L.sending); x.send(new FormData(f));
+  });
+
+  $('save').addEventListener('click', function () {
+    if (!f.reportValidity()) return;
+    var b = $('save'); b.disabled = true; b.textContent = L.saving; $('err').hidden = true;
+    fetch('/data/waybill/save', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      token: token, date: f.date.value, rows: rows.filter(function (r) { return r.ck.checked; }).map(function (r) { return { p: r.p, waybill: r.w.value, box: r.b.value }; }) }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d.redirect) location.href = d.redirect; else throw new Error(d.error); })
+      .catch(function (e) { $('err').textContent = e.message || L.fail; $('err').hidden = false; window.scrollTo(0, 0); draw(); });
+  });
+  window.addEventListener('load', function () { if (f.date._flatpickr && !f.date.value) f.date._flatpickr.setDate(new Date()); });
+})();
+</script>
+<%- include('_foot') %>

@@ -6,9 +6,10 @@
     <a class="btn ghost" href="/upload"><%- icon('history') %><%= t('ประวัติ Import') %></a>
     <input type="file" name="file" id="upFile" accept=".xlsx,.csv" hidden>
     <button type="button" class="btn" id="upBtn" title="<%= t('Import ไฟล์ Excel / CSV (ถ้า Waybill No. มีอยู่แล้ว ระบบจะอัปเดตทับข้อมูลเดิม)') %>"><%- icon('upload') %><span><%= t('Import ข้อมูล') %></span></button>
+    <a class="btn" href="/data/waybill" title="<%= t('อ่าน Waybill No. และ Box No. จากไฟล์ใบปะหน้า (PDF)') %>"><%- icon('upload') %><%= t('Import Waybill (PDF)') %></a>
   </form>
 </div>
-<div class="tabs"><a href="/data" class="on">Dispatch Check</a><a href="/data/dimension"><%= t('ชั่งน้ำหนัก') %></a></div>
+<div class="tabs"><a href="/data" class="on">Dispatch Check</a><a href="/data/dimension"><%= t('ชั่งน้ำหนัก') %></a><a href="/data/waybill/labels"><%= t('ใบปะหน้า') %></a></div>
 <div class="flash error" id="upErr" role="alert" hidden></div>
 <dialog id="waitDlg" class="waitdlg"><div class="center">
   <div class="waitspin"><%- icon('reset', 'spin') %></div>
