@@ -3,7 +3,8 @@
 // Maintenance › "Template ใบปะหน้า": where the numbers are on each kind of label (table waybill_templates, migration 011).
 //
 // POST /data/waybill/read answers as JSON lines: {"pages":n} {"row":{...}} ... {"done":true,"token":...} or {"error":"..."}.
-// The PDF itself (names, addresses, phone numbers) is never stored; a sample for setting the zones stays in memory for 30 minutes.
+// After the import each page is kept as a single label file (labels.js) and compared with the Google Sheet (sheet.js syncLabels).
+// The uploaded PDF and a sample for setting the zones only stay in memory, for 30 minutes.
 const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
@@ -15,8 +16,9 @@ const lock = require('./lock');
 const KEEP_MS = 30 * 60 * 1000;
 const MAX_PAGES = 2000;
 const MAX_SAMPLES = 5; // sample PDFs kept in memory at a time
+const MAX_READS = 10; // and PDFs read but not imported yet
 
-module.exports = function waybill(app, { db, auth, admin, flash, log }) {
+module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sheet }) {
   const up = multer({
     storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 },
     fileFilter: (_r, f, cb) => cb(null, /\.pdf$/i.test(f.originalname)),
@@ -29,7 +31,7 @@ module.exports = function waybill(app, { db, auth, admin, flash, log }) {
   const json = express.json({ limit: '2mb' });
   const fileName = (req) => Buffer.from(req.file.originalname, 'latin1').toString('utf8');
 
-  const reads = new Map(); // token -> { user, filename, size, pages, at } : read, not imported yet
+  const reads = new Map(); // token -> { user, filename, size, buffer, pages, at } : read, not imported yet
   const samples = new Map(); // token -> { user, pdf, at }
   const dropSample = (k) => { const s = samples.get(k); samples.delete(k); if (s) s.pdf.loadingTask.destroy().catch(() => {}); };
   setInterval(() => {
@@ -72,17 +74,43 @@ module.exports = function waybill(app, { db, auth, admin, flash, log }) {
       const nums = [...new Set(rows.map((r) => r.waybill).filter(Boolean))]; const old = {};
       for (let i = 0; i < nums.length; i += 500) {
         const [f] = await db.query('SELECT waybill_no, box_no, operation_date FROM packings WHERE waybill_no IN (?)', [nums.slice(i, i + 500)]);
-        f.forEach((x) => { old[x.waybill_no] = { box: x.box_no, date: x.operation_date }; });
+        f.forEach((x) => { old[x.waybill_no] = x.box_no; });
+      }
+      const boxes = [...new Set(rows.map((r) => r.box).filter(Boolean))]; const inBox = {};
+      for (let i = 0; i < boxes.length; i += 500) {
+        const [f] = await db.query('SELECT box_no, waybill_no FROM packings WHERE box_no IN (?)', [boxes.slice(i, i + 500)]);
+        f.forEach((x) => { (inBox[x.box_no] = inBox[x.box_no] || []).push(x.waybill_no); });
       }
       const token = crypto.randomBytes(16).toString('hex');
-      reads.set(token, { user: req.user.id, filename, size: req.file.size, pages: pdf.numPages, at: Date.now() });
-      send({ done: true, token, old });
+      while (reads.size >= MAX_READS) reads.delete(reads.keys().next().value);
+      reads.set(token, { user: req.user.id, filename, size: req.file.size, buffer: req.file.buffer, pages: pdf.numPages, at: Date.now() });
+      send({ done: true, token, old, inBox });
     } catch (e) {
       console.error('waybill read', e.message);
       send({ error: e.message });
     } finally { if (pdf) pdf.loadingTask.destroy().catch(() => {}); }
     res.end();
   });
+
+  /**
+   * The data (Google Sheet / Excel) is right, the PDF may be wrong: a pair that disagrees with it is not saved but shown as an
+   * error, and a pair that is there already keeps its Operation Date.
+   */
+  async function checkData(rows) {
+    const up = (v) => v.toUpperCase();
+    for (let i = 0; i < rows.length; i += 500) {
+      const part = rows.slice(i, i + 500).filter((r) => !r.errors.length);
+      if (!part.length) continue;
+      const [found] = await db.query('SELECT box_no, waybill_no, operation_date FROM packings WHERE waybill_no IN (?) OR box_no IN (?)', [part.map((r) => r.waybill), part.map((r) => r.box)]);
+      for (const r of part) {
+        const same = found.find((x) => up(x.waybill_no) === up(r.waybill));
+        if (same && up(same.box_no) === up(r.box)) { r.date = same.operation_date; r.box = same.box_no; continue; }
+        if (same) { r.errors.push(`Box No ใน pdf ไม่ถูกต้อง (ในระบบ: ${same.box_no})`); continue; }
+        const inBox = found.filter((x) => up(x.box_no) === up(r.box)).map((x) => x.waybill_no);
+        if (inBox.length) r.errors.push(`AWB ใน pdf ไม่ถูกต้อง (ในระบบ: ${inBox.slice(0, 5).join(', ')})`);
+      }
+    }
+  }
 
   // { token, date, rows: [{ p, waybill, box }] } : the rows as checked (and corrected) by the user
   app.post('/data/waybill/save', auth, json, async (req, res) => {
@@ -100,7 +128,23 @@ module.exports = function waybill(app, { db, auth, admin, flash, log }) {
     res.status(200).set('Content-Type', 'application/json; charset=utf-8');
     const keep = setInterval(() => res.write(' '), 10000);
     try {
-      const r = await lock.withLock('web', req.user.email, () => saveImport(db, { rows, userId: req.user.id, filename: f.filename.slice(0, 255), size: f.size, started }));
+      const seen = new Set();
+      const items = rows.filter((r) => !r.errors.length && !seen.has(r.waybill) && seen.add(r.waybill)).map((r) => ({ p: r.line, box: r.box, waybill: r.waybill }));
+      const r = await lock.withLock('web', req.user.email, async () => {
+        await checkData(rows);
+        return saveImport(db, { rows, userId: req.user.id, filename: f.filename.slice(0, 255), size: f.size, started });
+      });
+      if (!r.failed) {
+        try {
+          const n = await labels.save(f.buffer, items, { uploadId: r.uploadId, userId: req.user.id });
+          flash(req, 'ok', t('แยกใบปะหน้าตามเลขกล่องแล้ว {n} ใบ ดูได้ที่ จัดการข้อมูล › ใบปะหน้า', { n }));
+        } catch (e) {
+          console.error('waybill labels', e);
+          flash(req, 'error', t('แยกใบปะหน้าไม่สำเร็จ: {msg}', { msg: e.message }));
+        }
+        sheet.syncLabels(); // in the background; the result shows on the label list
+        await new Promise((ok) => { req.session.save(ok); });
+      }
       log(req, 'import_waybill', r.failed ? { file: f.filename, failed: 1, msg: r.failed.slice(0, 200) } : { file: f.filename, ...r.counts }, `/upload/${r.uploadId}`);
       res.end(JSON.stringify({ redirect: `/upload/${r.uploadId}` }));
     } catch (e) {

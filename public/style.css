@@ -491,3 +491,10 @@ tr.mapok td:nth-child(2),tr.mapok td:nth-child(n+4){background:#ecfdf3}
 .stack label.wbck{flex-direction:row;align-items:center;gap:8px}.wbck input{width:auto;margin:0;flex:none}
 .wbval{font-family:var(--mono);font-weight:700;font-size:16px}.wbval.ok{color:var(--ok)}.wbval.err{color:var(--err)}
 @media (max-width:900px){.wbedit{grid-template-columns:minmax(0,1fr)}}
+/* XP-420B printer bar and question */
+.xpbar .row{align-items:center}.xpbar details{margin-top:8px}.xpbar summary{cursor:pointer;color:var(--muted);font-size:14px}
+.xpbar #xpSet{margin-top:10px}.xpbar #xpSet label{font-size:13px;color:var(--ink2)}.xpbar #xpSet input{display:block;width:110px;margin-top:4px}
+.xpdot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#cbd5e1}.xpdot.on{background:var(--ok)}
+.xpmsg{margin-top:8px;font-weight:500;overflow-wrap:anywhere}.xpmsg:empty{display:none}.xpmsg.ok{color:var(--ok)}.xpmsg.bad{color:var(--err)}.xpmsg.wait{color:var(--muted)}
+.xpask h3{margin:0 0 12px;font-size:22px}.xpask #xpList{max-height:40vh;overflow:auto;margin-bottom:18px}.xpask #xpList label{display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:600}
+.xpask .btn{min-width:110px;font-size:18px;justify-content:center}.xpask .btn:focus{outline:3px solid var(--pri);outline-offset:3px}

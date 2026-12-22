@@ -19,6 +19,7 @@
     <button class="btn"><%= t('ค้นหา') %></button>
   </form>
 </div>
+<%- include('_printer') %>
 <div id="refOut" class="rout"></div>
 <div id="refList"></div>
 <% } else { %>
@@ -62,7 +63,7 @@
     found: <%- t.js('พบ') %>, match: <%- t.js('ตรง') %>, mismatch: <%- t.js('ไม่ตรง') %>, notFound: <%- t.js('ไม่พบ') %>,
     entered: <%- t.js('กรอกแล้ว') %>, notEntered: <%- t.js('ยังไม่ได้กรอก') %>, next: <%- t.js('รอยิง: {what}') %>, labelShould: <%- t.js('Label TW ที่ถูกต้อง') %>, newSet: <%- t.js('ยิงเลขถัดไปเพื่อเริ่มชุดใหม่') %>,
     p2: <%- t.js('เช็ค 2 จุด') %>, p3: <%- t.js('เช็ค 3 จุด') %>,
-    offline: <%- t.js('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้') %>, retry: <%- t.js('ลองยิงใหม่อีกครั้ง') %>, noLogs: <%- t.js('ยังไม่มีการตรวจวันนี้') %>, scanWhat: <%- t.js('ยิง {what}') %>,
+    wrongPdf: <%- t.js('ใบปะหน้าใน pdf ไม่ตรงกับข้อมูลในระบบ จึงไม่ให้พิมพ์:') %>, offline: <%- t.js('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้') %>, retry: <%- t.js('ลองยิงใหม่อีกครั้ง') %>, noLogs: <%- t.js('ยังไม่มีการตรวจวันนี้') %>, scanWhat: <%- t.js('ยิง {what}') %>,
   };
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
@@ -166,13 +167,14 @@
   $('allUsers').addEventListener('change', loadLogs);
 
   if (TAB === 'ref') {
+    var refNo = 0; // a late answer must not ask about an earlier scan
     $('refType').value = store.get('refType', 'auto');
     $('refType').addEventListener('change', function () { store.set('refType', this.value); $('refQ').focus(); });
     $('refForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var q = strip($('refQ').value); if (!q) { $('refQ').value = ''; return; }
       $('refQ').value = ''; $('refQ').focus();
-      var out = $('refOut'), list = $('refList');
+      var out = $('refOut'), list = $('refList'), n = ++refNo;
       startWait(out, [[L.scanned, q, 'hl']]); list.innerHTML = '';
       post('/api/checker/ref', { q: q, type: $('refType').value }).then(function (d) {
         if (d.error) { panel(out, { cls: 'bad', title: d.error, summary: q + ' ✖' }); beep(false); return; }
@@ -188,7 +190,20 @@
             d.waybills.map(function (w, i) { return '<tr><td class="num muted">' + (i + 1) + '</td><td class="mono">' + esc(w.waybill_no) + '</td><td>' + esc(w.operation_date) + '</td></tr>'; }).join('') +
             '</tbody></table></div></div>'; beep(true);
         }
+        if (d.wrong_labels && d.wrong_labels.length) {
+          var warn = document.createElement('div'); warn.className = 'flash error';
+          warn.textContent = L.wrongPdf + ' ' + d.wrong_labels.map(function (l) { return 'Box No. ' + l.box_no + ' / Waybill No. ' + l.waybill_no; }).join(', ');
+          list.insertBefore(warn, list.firstChild);
+        }
         loadLogs();
+        // a label from an imported PDF: ask to print it. A scan made while the question is open is the next check, not an answer.
+        if (n === refNo && d.labels && d.labels.length) {
+          var typed = $('refQ').value; $('refQ').value = '';
+          XP420B.ask(d.labels, function (scan) {
+            $('refQ').focus();
+            if (scan) { $('refQ').value = scan; $('refForm').requestSubmit(); }
+          }, typed);
+        }
       }).catch(function () { panel(out, { cls: 'bad', title: L.offline, msg: L.retry }); beep(false); });
     });
   } else {

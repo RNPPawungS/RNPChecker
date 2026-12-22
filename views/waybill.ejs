@@ -1,7 +1,8 @@
 <%- include('_head') %>
 <p><a href="/data"><%= t('‹ กลับไปหน้าจัดการข้อมูล') %></a></p>
 <div class="phead"><div><h1><%= t('Import Waybill (PDF)') %></h1><p><%= t('ส่งไฟล์ใบปะหน้า (PDF) ระบบจะอ่าน Waybill No. และ Box No. ทีละหน้า ให้ตรวจก่อนบันทึก') %></p></div>
-  <% if (user.role === 'admin') { %><a class="btn ghost" href="/maintenance#waybill"><%- icon('server') %><%= t('ตั้งค่า template') %></a><% } %></div>
+  <div class="row"><a class="btn ghost" href="/data/waybill/labels"><%- icon('box') %><%= t('ใบปะหน้า') %></a>
+  <% if (user.role === 'admin') { %><a class="btn ghost" href="/maintenance#waybill"><%- icon('server') %><%= t('ตั้งค่า template') %></a><% } %></div></div>
 <div class="flash error" id="err" role="alert" hidden></div>
 <form class="card wbform" id="f">
   <label><span><%= t('ไฟล์ใบปะหน้า (PDF)') %></span><input type="file" name="file" accept=".pdf,application/pdf" required></label>
@@ -21,13 +22,12 @@
   var L = <%- JSON.stringify({
     sending: t('กำลังส่งไฟล์...'), reading: t('กำลังอ่านหน้า {p} / {n}'), done: t('อ่านเสร็จแล้ว {n} หน้า'), fail: t('ส่งไฟล์ไม่สำเร็จ กรุณาลองใหม่'),
     noTpl: t('ไม่ตรงกับ template ใด'), noWb: t('อ่าน Waybill No. ไม่ได้'), noBox: t('อ่าน Box No. ไม่ได้'), ocr: t('อ่านจากรูปภาพ กรุณาเทียบกับรูป'),
-    isNew: t('เพิ่มใหม่'), same: t('ไม่เปลี่ยนแปลง'), upd: t('อัปเดต'), dup: t('Waybill No. ซ้ำในไฟล์'), save: t('Import {n} รายการ'), saving: t('กำลังตรวจสอบและบันทึกข้อมูล...'),
+    isNew: t('เพิ่มใหม่'), same: t('ไม่เปลี่ยนแปลง'), badBox: t('Box No ใน pdf ไม่ถูกต้อง'), badAwb: t('AWB ใน pdf ไม่ถูกต้อง'), inData: t('ในระบบ'), dup: t('Waybill No. ซ้ำในไฟล์'), save: t('Import {n} รายการ'), saving: t('กำลังตรวจสอบและบันทึกข้อมูล...'),
   }).replace(/</g, '\\u003c') %>;
-  var $ = function (i) { return document.getElementById(i); }, f = $('f'), rows = [], old = {}, token = null, total = 0;
+  var $ = function (i) { return document.getElementById(i); }, f = $('f'), rows = [], old = {}, inBox = {}, token = null, total = 0;
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function fail(msg) { $('err').textContent = msg; $('err').hidden = false; $('go').disabled = false; $('prog').hidden = true; }
   function prog(p, text) { $('prog').hidden = false; $('pbar').style.width = p + '%'; $('ptext').textContent = text; }
-  function iso(v) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v); return m ? m[3] + '-' + m[2] + '-' + m[1] : v; }
 
   function add(r) {
     var tr = el('tr'), td = function (c) { var d = el('td', c); tr.appendChild(d); return d; };
@@ -46,15 +46,16 @@
     $('rows').appendChild(tr); rows.push(r);
   }
   function draw() {
-    var seen = {}, date = iso(f.date.value), n = 0, bad = 0;
+    var seen = {}, n = 0, bad = 0;
     rows.forEach(function (r) {
       var w = r.w.value.trim(), b = r.b.value.trim(), o = old[w], tag = ['t-inserted', L.isNew], note = [];
       if (!w || !b) {
         bad++; tag = ['t-error', !r.template && !w && !b ? L.noTpl : !w ? L.noWb : (r.warn || L.noBox)]; r.ck.checked = false;
         if (r.boxes && !b) note.push(r.boxes.join(', '));
       } else if (r.ck.checked && seen[w]) tag = ['t-error', L.dup];
-      else if (o && o.box === b && o.date === date) tag = ['t-unchanged', L.same];
-      else if (o) { tag = ['t-updated', L.upd]; if (o.box !== b) note.push('Box No. ' + o.box + ' → ' + b); }
+      else if (o && o.toUpperCase() === b.toUpperCase()) tag = ['t-unchanged', L.same];
+      else if (o) { tag = ['t-error', L.badBox]; note.push(L.inData + ': ' + o); }
+      else if (inBox[b]) { tag = ['t-error', L.badAwb]; note.push(L.inData + ': ' + inBox[b].slice(0, 5).join(', ')); }
       if (r.ck.checked) { n++; seen[w] = 1; }
       if (r.ocr) note.push(L.ocr);
       r.ck.disabled = !w || !b;
@@ -66,12 +67,12 @@
     $('nall').textContent = rows.length; $('nok').textContent = rows.length - bad; $('nbad').textContent = bad;
     $('save').textContent = L.save.replace('{n}', n); $('save').disabled = !token || !n;
   }
-  $('only').onchange = draw; f.date.addEventListener('change', draw);
+  $('only').onchange = draw;
 
   f.addEventListener('submit', function (e) {
     e.preventDefault();
     $('err').hidden = true; $('res').hidden = true; $('rows').textContent = ''; $('go').disabled = true; $('only').checked = false;
-    rows = []; old = {}; token = null; total = 0;
+    rows = []; old = {}; inBox = {}; token = null; total = 0;
     var x = new XMLHttpRequest(), pos = 0, over = false;
     x.open('POST', '/data/waybill/read');
     x.upload.onprogress = function (ev) { if (ev.lengthComputable) prog(ev.loaded / ev.total * 10, L.sending); };
@@ -83,7 +84,7 @@
         if (m.error) { over = true; fail(m.error); }
         else if (m.pages) total = m.pages;
         else if (m.row) { add(m.row); prog(10 + m.row.p / total * 90, L.reading.replace('{p}', m.row.p).replace('{n}', total)); }
-        else if (m.done) { over = true; token = m.token; old = m.old; prog(100, L.done.replace('{n}', total)); $('res').hidden = false; $('go').disabled = false; draw(); }
+        else if (m.done) { over = true; token = m.token; old = m.old; inBox = m.inBox; prog(100, L.done.replace('{n}', total)); $('res').hidden = false; $('go').disabled = false; draw(); }
       }
     };
     x.onprogress = eat;

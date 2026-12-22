@@ -30,6 +30,7 @@ migrate activity_logs migrate-005-activity.sql
 migrate app_settings migrate-007-settings.sql
 migrate dimensions migrate-010-dimensions.sql
 migrate waybill_templates migrate-011-waybill-templates.sql
+migrate waybill_labels migrate-012-waybill-labels.sql
 migrate_col() { # $1 = table, $2 = column that the migration adds, $3 = file
   if [ "$(mysql -N packing -e "SHOW COLUMNS FROM $1 LIKE '$2'")" = "" ]; then mysql packing < "$APP/sql/$3" && echo "$3 applied"; else echo "$3 already applied"; fi
 }

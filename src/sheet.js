@@ -26,6 +26,7 @@ const { buildRow } = require('./parse');
 const { saveImport } = require('./importcore');
 const lock = require('./lock');
 const barcode = require('./barcode');
+const { compare } = require('./labelsheet');
 
 const CONNECTOR_EMAIL = 'google-sheet@connector';
 const CONNECTOR_NAME = 'Google Sheet Connector';
@@ -261,6 +262,42 @@ async function writeChecks(cfg, entries) {
   return { rows, missing };
 }
 
+// ---------- labels read from PDFs (Import Waybill) -> ocr_box / ocr_waybill / Remark ----------
+const RED = { red: 0.96, green: 0.4, blue: 0.4 };
+/** Compares the labels with the sheet and writes what changed (labelsheet.js). Returns { results, written }. */
+async function writeLabels(cfg, labels) {
+  const values = (await api(cfg, `/values/${encodeURIComponent(range(cfg, 'A:ZZ'))}?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE`)).values || [];
+  const head = values[0] || []; const names = head.map(norm);
+  const col = {
+    box: names.findIndex((h) => COLS.box.includes(h)), awb: names.findIndex((h) => COLS.waybill.includes(h)),
+    ocrBox: names.indexOf('ocrbox'), ocrAwb: names.indexOf('ocrwaybill'),
+    remark: head.findIndex((h) => REMARK_NAMES.includes(text(h).toLowerCase())),
+  };
+  if (col.box < 0 || col.awb < 0 || col.ocrBox < 0 || col.ocrAwb < 0) throw new Error(`หัวคอลัมน์ใน sheet "${cfg.tab}" ไม่ครบ ต้องมี: CTN NO., AWB, ocr_box, ocr_waybill`);
+  const at = (v, k) => (col[k] < 0 ? '' : text(v[col[k]]));
+  const rows = [];
+  for (let i = 1; i < values.length; i++) {
+    const v = values[i] || []; const r = { line: i + 1, box: at(v, 'box'), awb: at(v, 'awb'), remark: at(v, 'remark'), ocrBox: at(v, 'ocrBox'), ocrAwb: at(v, 'ocrAwb') };
+    if (r.box || r.awb || r.ocrBox || r.ocrAwb) rows.push(r);
+  }
+  const { results, writes } = compare(rows, labels);
+  if (!writes.length) return { results, written: 0 };
+  const { sheets } = await api(cfg, '?fields=sheets.properties(sheetId,title)');
+  const sheetId = sheets.map((s) => s.properties).find((s) => s.title === cfg.tab).sheetId;
+  // value and colour of a cell go together, all rows of a request or none
+  const cell = (line, c, value, red) => ({ updateCells: {
+    start: { sheetId, rowIndex: line - 1, columnIndex: c }, fields: red == null ? 'userEnteredValue' : 'userEnteredValue,userEnteredFormat.backgroundColor',
+    rows: [{ values: [{ ...(value ? { userEnteredValue: { stringValue: value } } : {}), ...(red ? { userEnteredFormat: { backgroundColor: RED } } : {}) }] }],
+  } });
+  const before = new Map(rows.map((r) => [r.line, r.remark]));
+  const requests = writes.flatMap((w) => [
+    cell(w.line, col.ocrBox, w.ocrBox, w.bad === 'box'), cell(w.line, col.ocrAwb, w.ocrAwb, w.bad === 'awb'),
+    ...(col.remark >= 0 && before.get(w.line) !== w.remark ? [cell(w.line, col.remark, w.remark, null)] : []),
+  ]);
+  for (let i = 0; i < requests.length; i += 600) await api(cfg, ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: requests.slice(i, i + 600) }) });
+  return { results, written: writes.length };
+}
+
 // ---------- connector ----------
 module.exports = function sheetConnector({ db, log }) {
   const cfg = config();
@@ -339,6 +376,36 @@ module.exports = function sheetConnector({ db, log }) {
       cst.pending = checks.size;
       if (checks.size) scheduleChecks(cst.lastError ? 30000 : checkEvery);
     }
+  }
+
+  // ---- labels read from PDFs: compared right after an import, after the connector imported new rows, and every 10 minutes
+  // while a label does not agree with the sheet yet (its row may be added or corrected later), for 14 days ----
+  const lst = { lastAt: null, lastError: null };
+  let labelBusy = false; let labelAgain = false; let labelTryAt = 0;
+  async function syncLabels() {
+    if (!enabled) return null;
+    if (labelBusy) { labelAgain = true; return null; }
+    labelBusy = true; labelTryAt = Date.now();
+    try {
+      do {
+        labelAgain = false;
+        const [labels] = await db.query(`SELECT id, box_no, waybill_no, file, sheet_state, sheet_note FROM waybill_labels
+          WHERE sheet_state<>'match' AND created_at > NOW() - INTERVAL 14 DAY ORDER BY id LIMIT 5000`);
+        if (!labels.length) break;
+        const r = await writeLabels(cfg, labels);
+        const old = new Map(labels.map((l) => [l.id, l]));
+        for (const x of r.results) {
+          const l = old.get(x.id);
+          // file=?: not when the label was imported again meanwhile
+          if (l.sheet_state !== x.state || l.sheet_note !== x.note) await db.query('UPDATE waybill_labels SET sheet_state=?, sheet_note=? WHERE id=? AND file=?', [x.state, x.note && x.note.slice(0, 255), x.id, l.file]);
+        }
+        lst.lastAt = new Date(); lst.lastError = null;
+      } while (labelAgain);
+    } catch (e) {
+      lst.lastError = e.message;
+      console.error('google sheet labels', e.message);
+    } finally { labelBusy = false; }
+    return lst;
   }
 
   /** One check. manual = an admin pressed "ตรวจ Sheet ตอนนี้" (error rows get "false" at once). */
@@ -429,7 +496,11 @@ module.exports = function sheetConnector({ db, log }) {
   function start() {
     if (!enabled) { console.log('google sheet connector: off (GOOGLE_SHEET_ID / GOOGLE_SERVICE_ACCOUNT_FILE not set)'); return; }
     console.log(`google sheet connector: tab "${cfg.tab}", every ${cfg.every}s`);
-    const loop = async () => { await check().catch((e) => console.error('google sheet', e)); timer = setTimeout(loop, cfg.every * 1000); };
+    const loop = async () => {
+      const r = await check().catch((e) => console.error('google sheet', e));
+      if ((r && r.uploadId) || Date.now() - labelTryAt > (lst.lastError ? 60 * 1000 : 10 * 60 * 1000)) await syncLabels();
+      timer = setTimeout(loop, cfg.every * 1000);
+    };
     timer = setTimeout(loop, 10000);
   }
   const stop = () => clearTimeout(timer);
@@ -439,6 +510,7 @@ module.exports = function sheetConnector({ db, log }) {
   const status = () => ({
     ...st, lastCheckAt: local(st.lastCheckAt), lastImport: st.lastImport && { ...st.lastImport, at: local(st.lastImport.at) }, lock: lock.state().busy?.who || null,
     checks: { ...cst, lastAt: local(cst.lastAt) },
+    labels: { ...lst, lastAt: local(lst.lastAt) },
   });
 
   /**
@@ -471,6 +543,7 @@ module.exports = function sheetConnector({ db, log }) {
 
     app.post('/import/sheet', auth, admin, async (req, res) => {
       const r = await check({ manual: true, by: req.user.email });
+      await syncLabels();
       await flushChecks(); // check flags waiting in the queue are written now too (errors show on the card)
       if (r.error) flash(req, 'error', req.t(r.error));
       else if (r.busy) flash(req, 'ok', req.t('กำลังตรวจ Google Sheet อยู่แล้ว'));
@@ -482,7 +555,7 @@ module.exports = function sheetConnector({ db, log }) {
     });
   }
 
-  return { check, start, stop, status, live, routes, recordCheck, flushChecks, CONNECTOR_EMAIL };
+  return { check, start, stop, status, live, routes, recordCheck, flushChecks, syncLabels, CONNECTOR_EMAIL };
 };
 
 module.exports.CONNECTOR_EMAIL = CONNECTOR_EMAIL;
@@ -495,6 +568,7 @@ module.exports.isReason = isReason;
 module.exports.okRemark = okRemark;
 module.exports.spaceNote = spaceNote;
 module.exports.writeChecks = writeChecks;
+module.exports.writeLabels = writeLabels;
 module.exports.checkColumns = checkColumns;
 module.exports.checkTime = checkTime;
 module.exports.stamp = stamp;

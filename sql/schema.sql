@@ -150,3 +150,20 @@ INSERT IGNORE INTO waybill_templates (name, zones) VALUES
 ('ไปรษณีย์ไทย (ตีกลับ)', '{"waybill":{"x":0.2,"y":0.184,"w":0.26,"h":0.03,"re":"[A-Z]{2}[0-9]{9}TH"},"box":{"x":0.02,"y":0.48,"w":0.6,"h":0.17,"re":"หมายเหตุ:.*? - *([^ ]+)"}}'),
 ('SF Express', '{"waybill":{"x":0.26,"y":0.183,"w":0.37,"h":0.032,"re":"SF[0-9]{10,15}"},"box":{"x":0.03,"y":0.734,"w":0.38,"h":0.024,"re":"NO[.]? *(.+)$"},"piece":{"x":0.105,"y":0.198,"w":0.08,"h":0.028,"re":""}}'),
 ('UPS (ASIA SDS)', '{"waybill":{"x":0,"y":0.508,"w":0.63,"h":0.2,"re":"1Z[0-9A-Z]{16}"},"box":{"x":0,"y":0.81,"w":0.56,"h":0.028,"re":"No[.]? *1 *[:;.]? *(.+)$"},"piece":{"x":0.62,"y":0,"w":0.115,"h":0.03,"re":""}}');
+
+-- ใบปะหน้าที่แยกจาก PDF ทีละใบ (Import Waybill): ไฟล์อยู่ใน WAYBILL_LABEL_DIR ใช้พิมพ์จาก Ref Check และเทียบกับ Google Sheet (src/labels.js)
+CREATE TABLE IF NOT EXISTS waybill_labels (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  box_no VARCHAR(64) NOT NULL,
+  waybill_no VARCHAR(64) NOT NULL UNIQUE,
+  file VARCHAR(255) NOT NULL,
+  upload_id INT NULL,
+  sheet_state ENUM('pending','match','mismatch','missing','noawb') NOT NULL DEFAULT 'pending' COMMENT 'ผลเทียบกับ CTN NO. / AWB ใน Google Sheet',
+  sheet_note VARCHAR(255) NULL,
+  created_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_box (box_no),
+  INDEX idx_state (sheet_state, created_at),
+  FOREIGN KEY (upload_id) REFERENCES uploads(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
