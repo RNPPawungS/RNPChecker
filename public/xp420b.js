@@ -7,7 +7,7 @@ var XP420B = (function () {
   var SV = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', 0xff00, 0x18f0, 0xfff0, 0xffe0, 0xffe5, 0xae30, 0xfee7];
   var CH = '49535343-8841-43f4-a8d4-ecbe34729bb3';
   var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble', 'off'];
-  var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0, printingUntil = 0, idle = null;
+  var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0, printingUntil = 0, idle = null, asking = null;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem('xp_' + k)); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem('xp_' + k, JSON.stringify(v)); } catch (e) {} },
@@ -39,17 +39,38 @@ var XP420B = (function () {
   function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
   function within(ms, p) { return Promise.race([p, wait(ms).then(function () { throw Error(L.noAnswer); })]); }
 
+  // Any serial port can be in the browser's list, not only the printer: say what was chosen
+  function portName(port) {
+    var i = port.getInfo ? port.getInfo() : {};
+    if (i.bluetoothServiceClassId) return 'Bluetooth SPP';
+    if (i.usbVendorId) return 'USB ' + i.usbVendorId.toString(16).padStart(4, '0') + ':' + (i.usbProductId || 0).toString(16).padStart(4, '0');
+    return L.otherPort;
+  }
   function serialTarget(port) {
-    return { kind: 'spp', name: 'Bluetooth SPP', open: async function () {
+    return { kind: 'spp', name: portName(port), open: async function () {
       // connecting can hang without an answer, so every step has a time limit
       try { await within(15000, port.open({ baudRate: 9600, bufferSize: 4096 })); } catch (e) { if (!port.writable) throw e; } // open already: use it
+      // kept reading while connected: the answers to status(), and the only sign that a Bluetooth link was lost
+      var reader = null, heard = null;
       var l = {
         size: 2048,
+        // TSPL <ESC>!? : the printer answers with one byte, also without paper; null = no answer
+        status: async function () {
+          var got = new Promise(function (ok) { heard = ok; });
+          await l.write(new Uint8Array([27, 33, 63]));
+          return Promise.race([got, wait(3000).then(function () { return null; })]);
+        },
         write: async function (b) { var w = port.writable.getWriter(); try { await within(60000, w.write(b)); } finally { w.releaseLock(); } },
-        close: function () { return within(10000, port.close()); }, // only after the label is out: throws away what is still waiting
+        close: async function () { l.closed = true; if (reader) reader.cancel().catch(function () {}); await within(10000, port.close()); }, // only after the label is out: throws away what is still waiting
       };
       l.cut = l.close;
       port.addEventListener('disconnect', function () { l.lost = true; }, { once: true });
+      (async function () {
+        try {
+          reader = port.readable.getReader();
+          for (var r; !(r = await reader.read()).done;) if (heard && r.value.length) heard(r.value[r.value.length - 1]);
+        } catch (e) { if (!l.closed) { console.error(e); l.lost = true; } } finally { if (reader) reader.releaseLock(); }
+      })();
       return l;
     } };
   }
@@ -131,10 +152,24 @@ var XP420B = (function () {
   // The printer does not say when a label is out. The xp420b project saw it stop when data came while it was printing, and
   // disconnecting early may lose what it has not read yet, so both wait for the time a label takes.
   function printMs() { return (Number($('xp_h').value) + Number($('xp_gap').value)) / (Math.max(2, Number($('xp_spd').value)) * 25.4) * 1000 + 2000; }
+  var STATUS = [[1, 'stOpen'], [2, 'stJam'], [4, 'stPaper'], [8, 'stRibbon'], [16, 'stPause'], [32, 'stPrinting'], [128, 'stError']];
+  /** Asks the printer how it is, so that "sent" is not taken for "printed". */
+  async function check() {
+    if (!link || !link.status) return;
+    var s = null; try { s = await link.status(); } catch (e) { console.error(e); }
+    if (s === null) { step(L.silent); return; }
+    var bad = STATUS.filter(function (x) { return s & x[0]; }).map(function (x) { return L[x[1]]; });
+    step(L.answers + ' ' + (bad.join(', ') || L.stReady) + ' [' + s + ']');
+  }
+  /** After the label is out, unless the next one is waiting. */
+  function checkLater() {
+    clearTimeout(asking);
+    asking = setTimeout(function () { queue = queue.then(function () { if (!waiting) return check(); }); }, Math.max(0, printingUntil - Date.now()));
+  }
   function releaseLater() {
     clearTimeout(idle);
     var off = Number($('xp_off').value) * 1000; if (!(off > 0)) return;
-    idle = setTimeout(function () { queue = queue.then(function () { if (!waiting) return release(); }); }, Math.max(off, printingUntil - Date.now()));
+    idle = setTimeout(function () { queue = queue.then(function () { if (!waiting) return release(); }); }, Math.max(off, printingUntil - Date.now() + 1000));
   }
   function settings() { return new URLSearchParams(FIELDS.map(function (k) { return [k, $('xp_' + k).value]; })); }
   async function job(name) {
@@ -164,7 +199,7 @@ var XP420B = (function () {
       picking.catch(function () {});
     }
     var ready = picking;
-    waiting++; clearTimeout(idle);
+    waiting++; clearTimeout(idle); clearTimeout(asking);
     queue = queue.then(async function () {
       var left = names.slice();
       stepAt = Date.now(); $('xpInfo').textContent = '';
@@ -182,8 +217,9 @@ var XP420B = (function () {
           await write(bytes); printingUntil = Date.now() + printMs(); left.shift();
           if (!left.length) break;
         }
+        if (!names.length) await check();
         say(done, 'ok');
-        if (waiting === 1) releaseLater();
+        if (waiting === 1) { if (names.length) checkLater(); releaseLater(); }
       } catch (e) {
         console.error(e);
         await release(true); // a job cut in the middle: connect again before the next one
@@ -246,7 +282,7 @@ var XP420B = (function () {
   $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); store.set('set', o); });
   // choosing also connects, to see that the printer answers
   $('xpOff').onclick = function () {
-    clearTimeout(idle); waiting++;
+    clearTimeout(idle); clearTimeout(asking); waiting++;
     queue = queue.then(async function () { await wait(Math.max(0, printingUntil - Date.now())); await release(); say(''); waiting--; });
   };
   $('xpSpp').onclick = function () { run([], L.chosen, null, choose('spp')); };
