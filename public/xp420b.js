@@ -100,12 +100,50 @@ var XP420B = (function () {
     } };
   }
 
+  // USB: the printer takes the data at its own speed, so nothing is lost. Chrome on Linux and Android takes the printer over from the
+  // system; on Windows only a printer with the WinUSB driver can be opened.
+  function usbPort(dev) {
+    var conf = dev.configuration || dev.configurations[0], found = null;
+    (conf ? conf.interfaces : []).forEach(function (i) {
+      i.alternates.forEach(function (a) {
+        var out = a.endpoints.find(function (e) { return e.direction === 'out' && e.type === 'bulk'; });
+        if (out && a.interfaceClass === 7 && !found) found = { conf: conf.configurationValue, no: i.interfaceNumber, alt: a.alternateSetting, out: out.endpointNumber };
+      });
+    });
+    return found;
+  }
+  function usbTarget(dev) {
+    return { kind: 'usb', name: 'USB ' + (dev.productName || ''), open: async function () {
+      var p = usbPort(dev);
+      if (!p) throw Error(L.noChannel);
+      try {
+        await within(10000, dev.open());
+        if (!dev.configuration) await dev.selectConfiguration(p.conf);
+        await within(10000, dev.claimInterface(p.no));
+        if (p.alt) await dev.selectAlternateInterface(p.no, p.alt);
+      } catch (e) { await dev.close().catch(function () {}); if (e.name === 'SecurityError') e.stop = L.usbDriver; throw e; }
+      var l = {
+        size: 4096,
+        write: async function (b) { var r = await within(60000, dev.transferOut(p.out, b)); if (r.status !== 'ok') throw Error('USB ' + r.status); },
+        close: async function () { navigator.usb.removeEventListener('disconnect', gone); await within(10000, dev.close()); },
+      };
+      function gone(e) { if (e.device === dev) l.lost = true; }
+      navigator.usb.addEventListener('disconnect', gone);
+      l.cut = l.close;
+      return l;
+    } };
+  }
+
   /** The printer used before, without asking; null when the browser does not remember it (BLE: only with a Chrome flag). */
   async function remembered(kind) {
     if (kind === 'ble') {
       if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
       var dev = (await navigator.bluetooth.getDevices()).find(function (d) { return d.id === store.get('ble') || (bleName() && d.name === bleName()); });
       return dev ? bleTarget(dev) : null;
+    }
+    if (kind === 'usb') {
+      var devs = navigator.usb ? (await navigator.usb.getDevices()).filter(usbPort) : [];
+      return devs.length === 1 ? usbTarget(devs[0]) : null;
     }
     var ports = navigator.serial ? await navigator.serial.getPorts() : [];
     return ports.length === 1 ? serialTarget(ports[0]) : null;
@@ -120,12 +158,18 @@ var XP420B = (function () {
       if (dev.name) { $('xp_name').value = dev.name; keep(); }
       return bleTarget(dev);
     }
+    if (kind === 'usb') {
+      if (!navigator.usb) throw Error(L.browser);
+      var printer = await navigator.usb.requestDevice({ filters: [{ classCode: 7 }] });
+      for (var other of await navigator.usb.getDevices()) if (other !== printer && other.forget) await other.forget(); // one printer is remembered
+      return usbTarget(printer);
+    }
     if (!navigator.serial) throw Error(L.browser);
     var port = await navigator.serial.requestPort();
     for (var old of await navigator.serial.getPorts()) if (old !== port && old.forget) await old.forget(); // one printer is remembered
     return serialTarget(port);
   }
-  function use(t) { target = t; store.set('kind', t.kind); drawLink(); }
+  function use(t) { target = t; store.set('kind', t.kind); $('xpKind').value = t.kind; drawLink(); }
 
   async function join() {
     if (link && !link.lost) return;
@@ -134,6 +178,7 @@ var XP420B = (function () {
     for (var until = Date.now() + 30000; ;) {
       try { link = await target.open(); drawLink(); await wait(500); step(L.stepOpen); break; } catch (e) {
         console.error(e); step(L.stepOpen + ' ✖ ' + e.name + ': ' + e.message);
+        if (e.stop) throw Error(e.stop);
         if (Date.now() > until) throw Error(L.busy + ' (' + e.message + ')');
         say(L.trying, 'wait'); await wait(1500);
       }
@@ -183,13 +228,14 @@ var XP420B = (function () {
   // Data sent faster than the printer can take is lost without an error, and a label with missing bytes never prints (the small test
   // label does). So at most xp_ble / xp_spp KB are sent a second.
   async function write(bytes) {
-    var l = link, f = $('xp_' + l.rate), gap = l.size / Math.min(Number(f.max), Math.max(1, parseFloat(f.value) || Number(f.defaultValue))); // ms for one piece
+    var l = link, f = l.rate && $('xp_' + l.rate); // USB has no limit
+    var gap = f ? l.size / Math.min(Number(f.max), Math.max(1, parseFloat(f.value) || Number(f.defaultValue))) : 0; // ms for one piece
     for (var i = 0; i < bytes.length; i += l.size) {
       if (l.lost) throw Error(L.cut);
       var next = Date.now() + gap;
       try { await l.write(bytes.slice(i, i + l.size)); } catch (e) { console.error(e); step(L.stepSend + ' ' + i + '/' + bytes.length + ' ✖ ' + e.name + ': ' + e.message); throw Error(L.cut); }
       say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait');
-      await wait(Math.max(0, next - Date.now()));
+      if (gap) await wait(Math.max(0, next - Date.now()));
     }
     step(L.stepSend + ' ' + bytes.length);
   }
@@ -197,7 +243,7 @@ var XP420B = (function () {
   function run(names, done, retry, picked) {
     // asked for right away: the browser only shows its list of printers just after a key or click
     if (picked || !(target || picking)) {
-      var kind = store.get('kind') || 'spp';
+      var kind = $('xpKind').value;
       picking = (picked || remembered(kind).then(function (t) { return t || choose(kind); })).then(use).finally(function () { picking = null; });
       picking.catch(function () {});
     }
@@ -228,6 +274,7 @@ var XP420B = (function () {
         if (waiting === 1) releaseLater();
       } catch (e) {
         console.error(e);
+        if (target && target.kind !== $('xpKind').value) target = null; // another default was picked and its printer was not: never print to the old one
         await release(true); // a job cut in the middle: connect again before the next one
         say((names.length ? L.failed + ' ' : '') + (e.name === 'NotFoundError' ? L.noChoice : e.message), 'bad', retry && retry.filter(function (l) { return left.indexOf(l.id) >= 0; }));
       } finally { waiting--; }
@@ -299,7 +346,7 @@ var XP420B = (function () {
   $('xpSave').onclick = async function () {
     var b = this; b.disabled = true;
     try {
-      var r = await fetch('/printer/profile', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: store.get('kind') || (navigator.serial ? 'spp' : 'ble'), name: bleName(), set: fields() }) });
+      var r = await fetch('/printer/profile', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: $('xpKind').value, name: bleName(), set: fields() }) });
       if (!/json/.test(r.headers.get('content-type'))) throw Error(L.offline);
       var p = await r.json(); if (!r.ok) throw Error(p.error);
       applied(p); say(L.savedTo, 'ok');
@@ -311,13 +358,18 @@ var XP420B = (function () {
     clearTimeout(idle); waiting++;
     queue = queue.then(async function () { await wait(Math.max(0, printingUntil - Date.now())); await release(); say(''); waiting--; });
   };
-  $('xpSpp').onclick = function () { run([], L.chosen, null, choose('spp')); };
-  $('xpBle').onclick = function () { run([], L.chosen, null, choose('ble', true)); };
+  $('xpPick').onclick = function () { run([], L.chosen, null, choose($('xpKind').value, true)); };
   $('xpTest').onclick = function () { run(['test'], L.done); };
-  if (!navigator.serial) $('xpSpp').disabled = true;
-  if (!navigator.bluetooth) $('xpBle').disabled = true;
-  if (!navigator.serial && !navigator.bluetooth) say(L.browser, 'bad');
+  // the default printer of this browser; "save to my account" makes it the default everywhere
+  var can = { spp: navigator.serial, ble: navigator.bluetooth, usb: navigator.usb }, kinds = Object.keys(can).filter(function (k) { return can[k]; });
+  Array.prototype.forEach.call($('xpKind').options, function (o) { o.disabled = !can[o.value]; });
+  $('xpKind').value = can[store.get('kind')] ? store.get('kind') : kinds[0] || 'spp';
+  if (!kinds.length) { $('xpPick').disabled = true; say(L.browser, 'bad'); }
+  $('xpKind').onchange = function () {
+    var kind = this.value; store.set('kind', kind);
+    run([], L.chosen, null, remembered(kind).then(function (t) { return t || choose(kind); }));
+  };
   drawLink();
-  if (store.get('kind')) remembered(store.get('kind')).then(function (t) { if (t && !target && !picking) use(t); }).catch(console.error);
+  remembered($('xpKind').value).then(function (t) { if (t && !target && !picking) use(t); }).catch(console.error);
   return { ask: ask, print: print };
 })();

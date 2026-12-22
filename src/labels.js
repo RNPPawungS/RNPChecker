@@ -137,7 +137,7 @@ module.exports = function labels(app, { db, auth, log }) {
     try {
       const b = req.body || {}; const set = {};
       for (const [k, [def, min, max]] of Object.entries(PRINTER_SET)) { const v = parseFloat(b.set?.[k]); set[k] = String(Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def); }
-      const p = { kind: b.kind === 'ble' ? 'ble' : 'spp', name: String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64), set, at: Date.now() };
+      const p = { kind: ['spp', 'ble', 'usb'].includes(b.kind) ? b.kind : 'spp', name: String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64), set, at: Date.now() };
       await db.query('UPDATE users SET printer=? WHERE id=?', [JSON.stringify(p), req.user.id]);
       log(req, 'printer_save', { kind: p.kind, name: p.name });
       res.json(p);
