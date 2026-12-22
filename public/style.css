@@ -499,3 +499,4 @@ tr.mapok td:nth-child(2),tr.mapok td:nth-child(n+4){background:#ecfdf3}
 .xpask h3{margin:0 0 12px;font-size:22px}.xpask #xpList{max-height:40vh;overflow:auto;margin-bottom:18px}.xpask #xpList label{display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:600}
 .xpask .btn{min-width:110px;font-size:18px;justify-content:center}.xpask .btn:focus{outline:3px solid var(--pri);outline-offset:3px}
 .xpdot.ready{background:#38bdf8}
+.xpbar #xpSet input[type=checkbox]{display:inline-block;width:auto;margin:0 6px 0 0}
