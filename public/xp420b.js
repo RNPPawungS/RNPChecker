@@ -50,21 +50,11 @@ var XP420B = (function () {
     return { kind: 'spp', name: portName(port), open: async function () {
       // connecting can hang without an answer, so every step has a time limit
       try { await within(15000, port.open({ baudRate: 9600, bufferSize: 4096 })); } catch (e) { if (!port.writable) throw e; } // open already: use it
-      // kept reading while connected: the answers to status(), and the only sign that a Bluetooth link was lost
-      var reader = null, heard = null;
+      // kept reading while connected: the only sign that a Bluetooth link was lost. The printer itself never says anything over Bluetooth
+      // (~!T and <ESC>!? tried on the real one)
+      var reader = null;
       var l = {
         size: 512, rate: 'spp',
-        // ~!T asks for the model name. The XP-420B is known to answer it and to ignore <ESC>!? (github.com/Bougakov/Xprinter-XP-420b-WebUI).
-        // It waits its turn behind the job, so an answer means that the whole job was taken in. The answer comes in pieces. null = none
-        status: async function (ms) {
-          var text = '', until = Date.now() + ms;
-          heard = function (b) { text += new TextDecoder().decode(b); };
-          await l.write(new TextEncoder().encode('~!T\r\n'));
-          while (Date.now() < until && !text) await wait(100);
-          if (text) await wait(500);
-          heard = null;
-          return text ? text.trim() : null;
-        },
         write: async function (b) { var w = port.writable.getWriter(); try { await within(60000, w.write(b)); } finally { w.releaseLock(); } },
         close: async function () { l.closed = true; if (reader) reader.cancel().catch(function () {}); await within(10000, port.close()); }, // only after the label is out: throws away what is still waiting
       };
@@ -73,7 +63,7 @@ var XP420B = (function () {
       (async function () {
         try {
           reader = port.readable.getReader();
-          for (var r; !(r = await reader.read()).done;) if (heard) heard(r.value);
+          while (!(await reader.read()).done);
         } catch (e) { if (!l.closed) { console.error(e); l.lost = true; } } finally { if (reader) reader.releaseLock(); }
       })();
       return l;
@@ -146,7 +136,6 @@ var XP420B = (function () {
         say(L.trying, 'wait'); await wait(1500);
       }
     }
-    await check(10000);
   }
   async function release(cut) {
     var l = link; link = null;
@@ -158,17 +147,6 @@ var XP420B = (function () {
   // The printer does not say when a label is out. The xp420b project saw it stop when data came while it was printing, and
   // disconnecting early may lose what it has not read yet, so both wait for the time a label takes.
   function printMs() { return (Number($('xp_h').value) + Number($('xp_gap').value)) / (Math.max(2, Number($('xp_spd').value)) * 25.4) * 1000 + 2000; }
-  /**
-   * Waits until the printer answers, so that "sent" is not taken for "printed" and nothing is sent to a printer that is still busy
-   * or stuck. A printer that never answered here (or BLE) is not waited for: printMs() is all there is.
-   */
-  async function check(ms) {
-    if (!link.status) return;
-    var s = await link.status(store.get('answers') ? ms : 3000);
-    if (s !== null) { store.set('answers', true); step(L.answers + ' ' + s); return; }
-    step(L.silent);
-    if (store.get('answers')) throw Error(L.stuck);
-  }
   function releaseLater() {
     clearTimeout(idle);
     var off = Number($('xp_off').value) * 1000; if (!(off > 0)) return;
@@ -235,7 +213,6 @@ var XP420B = (function () {
           if (!bytes) break;
           if (Date.now() < printingUntil) { say(L.printing, 'wait'); await wait(printingUntil - Date.now()); }
           await write(bytes); printingUntil = Date.now() + printMs();
-          if (store.get('answers')) { say(L.confirming, 'wait'); await check(90000); }
           left.shift();
           if (!left.length) break;
         }
