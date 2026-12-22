@@ -593,7 +593,6 @@ const EN = {
   "ความเร็วส่งแบบ SPP (KB/วินาที)": "SPP sending speed (KB/s)",
   "ภาพใบปะหน้าว่างเปล่า เปิด PDF เพื่อตรวจ": "The label picture is empty. Open the PDF to check it",
   "หมึก": "ink",
-  "ภาพที่ส่งไปเครื่องพิมพ์": "The picture sent to the printer",
   "ทั้งภาพ (แบบเดิม)": "Whole picture (as before)",
   "เฉพาะส่วนที่มีหมึก (เร็ว)": "Inked areas only (fast)",
   "ข้อมูลที่ส่ง": "Data to send",
