@@ -500,3 +500,4 @@ tr.mapok td:nth-child(2),tr.mapok td:nth-child(n+4){background:#ecfdf3}
 .xpask .btn{min-width:110px;font-size:18px;justify-content:center}.xpask .btn:focus{outline:3px solid var(--pri);outline-offset:3px}
 .xpdot.ready{background:#38bdf8}
 .xpinfo{margin-top:4px;overflow-wrap:anywhere}.xpinfo:empty{display:none}
+.xppic{display:block;width:120px;margin-top:8px;border:1px solid var(--line)}.xppic[hidden]{display:none}

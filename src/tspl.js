@@ -1,7 +1,7 @@
 // Prints a label page on the Xprinter XP-420B: the page becomes a black and white picture in a TSPL job (SIZE, GAP, DIRECTION,
 // SPEED, DENSITY, BITMAP, PRINT). Same commands, picture rules and default settings as the xp420b project
 // (github.com/RNPPawungS/xp420b); the browser only sends the bytes to the printer over Bluetooth (public/xp420b.js).
-const { createCanvas } = require('@napi-rs/canvas');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
 
 const DPMM = 8; // 203 dpi
 const EDGE = DPMM; // 1 mm free on each side
@@ -36,6 +36,12 @@ function inkBox(canvas) {
   return { x: a, y: b, w: Math.min(w, e + 2) - a, h: Math.min(h, f + 2) - b };
 }
 
+function pack(d, W, H) {
+  const wb = W / 8; const bits = Buffer.alloc(wb * H, 255); // TSPL: bit 0 = black
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grey(d, (y * W + x) * 4) < THRESHOLD) bits[y * wb + (x >> 3)] &= ~(128 >> (x & 7));
+  return bits;
+}
+
 /** The page without its white margins, as large as the label allows (turned when that is clearly larger), black and white. */
 async function labelBitmap(page, s) {
   const { wb, W, H } = size(s);
@@ -50,24 +56,37 @@ async function labelBitmap(page, s) {
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
   g.translate(W / 2 + Math.round(s.ox * DPMM), H / 2 + Math.round(s.oy * DPMM)); if (turn) g.rotate(Math.PI / 2);
   g.drawImage(pic, -pic.width / 2, -pic.height / 2);
-  const d = g.getImageData(0, 0, W, H).data;
-  const bits = Buffer.alloc(wb * H, 255); // TSPL: bit 0 = black
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grey(d, (y * W + x) * 4) < THRESHOLD) bits[y * wb + (x >> 3)] &= ~(128 >> (x & 7));
-  return { bits, wb, W, H };
+  return { bits: pack(g.getImageData(0, 0, W, H).data, W, H), wb, W, H };
 }
 
 /**
  * The whole picture in one BITMAP, white parts too: this is the job that is known to print. Labels sent as cut pictures did not
  * come out here (together with an early disconnect, PR 49) and were taken back in the xp420b project.
  */
-async function labelJob(page, s) {
-  const r = await labelBitmap(page, s);
+function bitmapJob(r, s) {
   return Buffer.concat([Buffer.from(`${head(s)}BITMAP 0,0,${r.wb},${r.H},0,`), r.bits, Buffer.from('\r\nPRINT 1,1\r\n')]);
 }
+
+const labelJob = async (page, s) => bitmapJob(await labelBitmap(page, s), s);
+
+/** The picture of labelBitmap as a PNG (lossless: the same dots come back from readPng). */
+async function writePng({ bits, wb, W, H }) {
+  const canvas = createCanvas(W, H); const g = canvas.getContext('2d'); const im = g.createImageData(W, H);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { im.data.fill(bits[y * wb + (x >> 3)] & (128 >> (x & 7)) ? 255 : 0, i, i + 3); im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0);
+  return canvas.encode('png');
+}
+async function readPng(buf) {
+  const pic = await loadImage(buf); const W = pic.width; const H = pic.height;
+  const canvas = createCanvas(W, H); const g = canvas.getContext('2d'); g.drawImage(pic, 0, 0);
+  return { bits: pack(g.getImageData(0, 0, W, H).data, W, H), wb: W / 8, W, H };
+}
+/** Whether a label with these settings is the stored picture: default size and place (speed and darkness are only commands). */
+const isStored = (s) => ['w', 'h', 'ox', 'oy'].every((k) => s[k] === SETTINGS[k][0]);
 
 function testJob(s) {
   const { W, H } = size(s);
   return Buffer.from(`${head(s)}BOX 16,16,${W - 16},${H - 16},4\r\nTEXT 48,60,"3",0,2,2,"XP-420B OK"\r\nTEXT 48,130,"3",0,1,1,"${s.w} x ${s.h} mm"\r\nQRCODE 48,190,M,8,A,0,"XP-420B"\r\nPRINT 1,1\r\n`);
 }
 
-module.exports = { SETTINGS, settings, labelBitmap, labelJob, testJob };
+module.exports = { SETTINGS, settings, labelBitmap, labelJob, bitmapJob, writePng, readPng, isStored, testJob };

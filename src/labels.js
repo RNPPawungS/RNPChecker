@@ -1,4 +1,5 @@
-// Labels split from an imported waybill PDF: one PDF file per label, named by its Box No. (table waybill_labels, migration 012).
+// Labels split from an imported waybill PDF: one PDF file per label, named by its Box No. (table waybill_labels, migration 012), and
+// next to it the black and white PNG that is printed, made after the import (or at the first print).
 // They are printed from Ref Check on the XP-420B (tspl.js, public/xp420b.js) and compared with the Google Sheet (sheet.js syncLabels).
 // The files hold names and addresses: they are only served to signed-in users and deleted after WAYBILL_LABEL_DAYS days.
 const crypto = require('crypto');
@@ -15,13 +16,31 @@ const STATES = { pending: 'รอเทียบกับ Sheet', match: 'ตร
 const safe = (s) => String(s).replace(/[^0-9A-Za-z._-]/g, '_').slice(0, 64);
 
 module.exports = function labels(app, { db, auth, log }) {
-  const unlink = (file) => fs.promises.unlink(path.join(DIR, path.basename(file))).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); });
+  const pngOf = (file) => path.basename(file).replace(/\.pdf$/, '.png');
+  const unlink = (file) => Promise.all([path.basename(file), pngOf(file)].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
+
+  async function render(file, s) {
+    const pdf = await openPdf(await fs.promises.readFile(path.join(DIR, path.basename(file))));
+    try { return await tspl.labelBitmap(await pdf.getPage(1), s); } finally { pdf.loadingTask.destroy().catch(() => {}); }
+  }
+  /** The PNG of a label; made now when it is not there yet. */
+  async function png(file) {
+    const to = path.join(DIR, pngOf(file));
+    try { return await fs.promises.readFile(to); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const data = await tspl.writePng(await render(file, tspl.settings()));
+    const part = `${to}.${crypto.randomBytes(4).toString('hex')}.part`; // never a half-written picture under the real name
+    await fs.promises.writeFile(part, data, { mode: 0o640 }); await fs.promises.rename(part, to);
+    return data;
+  }
+  // after an import, one at a time, so that the import does not wait for it
+  let making = Promise.resolve();
+  const makeLater = (files) => { for (const f of files) making = making.then(() => png(f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label picture', f, e.message); }); };
 
   /** Saves the pages of a PDF as single labels: items = [{ p, box, waybill }]. A label read again replaces the old one. */
   async function save(buffer, items, { uploadId, userId }) {
     if (!items.length) return 0;
     await fs.promises.mkdir(DIR, { recursive: true, mode: 0o750 });
-    const pdf = await openPdf(buffer);
+    const pdf = await openPdf(buffer); const files = [];
     try {
       for (const it of items) {
         const data = await pdf.extractPages([{ document: null, includePages: [it.p - 1] }]);
@@ -32,8 +51,9 @@ module.exports = function labels(app, { db, auth, log }) {
           ON DUPLICATE KEY UPDATE box_no=VALUES(box_no), file=VALUES(file), upload_id=VALUES(upload_id), created_by=VALUES(created_by),
             sheet_state='pending', sheet_note=NULL, created_at=NOW()`, [it.box, it.waybill, file, uploadId, userId]);
         if (old) await unlink(old.file);
+        files.push(file);
       }
-    } finally { pdf.loadingTask.destroy().catch(() => {}); }
+    } finally { pdf.loadingTask.destroy().catch(() => {}); makeLater(files); }
     return items.length;
   }
 
@@ -87,19 +107,26 @@ module.exports = function labels(app, { db, auth, log }) {
       res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="${safe(l.box_no)}_${safe(l.waybill_no)}.pdf"` }).end(l.data);
     } catch (e) { next(e); }
   });
+  app.get('/waybill/label/:id(\\d+).png', auth, async (req, res, next) => {
+    try {
+      const l = await load(req.params.id);
+      if (!l) return res.status(404).send(req.t('ไม่พบไฟล์ใบปะหน้านี้'));
+      const data = await png(l.file);
+      res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="${safe(l.box_no)}_${safe(l.waybill_no)}.png"` }).end(data);
+    } catch (e) { next(e); }
+  });
   // the bytes to send to the printer
   const sendJob = (res, buf) => res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store' }).end(buf);
   app.get('/waybill/label/test.tspl', auth, (req, res) => sendJob(res, tspl.testJob(tspl.settings(req.query))));
   app.get('/waybill/label/:id(\\d+).tspl', auth, async (req, res) => {
-    let pdf = null;
     try {
       const l = await load(req.params.id);
       if (!l) return res.status(404).json({ error: req.t('ไม่พบไฟล์ใบปะหน้านี้') });
-      pdf = await openPdf(l.data);
-      const job = await tspl.labelJob(await pdf.getPage(1), tspl.settings(req.query));
+      const s = tspl.settings(req.query);
+      const job = tspl.bitmapJob(tspl.isStored(s) ? await tspl.readPng(await png(l.file)) : await render(l.file, s), s);
       log(req, 'label_print', { box: l.box_no, wb: l.waybill_no });
       sendJob(res, job);
-    } catch (e) { console.error('label print', e.message); res.status(500).json({ error: e.message }); } finally { if (pdf) pdf.loadingTask.destroy().catch(() => {}); }
+    } catch (e) { console.error('label print', e.message); res.status(500).json({ error: e.message }); }
   });
 
   return { save, forCheck };
