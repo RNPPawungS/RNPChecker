@@ -7,7 +7,7 @@
   <div id="xpMsg" class="xpmsg" role="status"></div>
   <details><summary><%= t('ตั้งค่าการพิมพ์') %></summary>
     <div id="xpSet" class="row">
-      <% [['w', 'กว้าง (mm)', 100, 20, 108, 1], ['h', 'สูง (mm)', 150, 10, 300, 1], ['gap', 'ช่องว่างระหว่างดวง (mm)', 2, 0, 10, 0.5], ['den', 'ความเข้ม (0-15)', 15, 0, 15, 1], ['spd', 'ความเร็ว (2-6)', 2, 2, 6, 1], ['ox', 'เลื่อนขวา (mm)', 0, -20, 20, 0.5], ['oy', 'เลื่อนลง (mm)', 0, -20, 20, 0.5]].forEach(function (f) { %>
+      <% [['w', 'กว้าง (mm)', 100, 20, 108, 1], ['h', 'สูง (mm)', 150, 10, 300, 1], ['gap', 'ช่องว่างระหว่างดวง (mm)', 2, 0, 10, 0.5], ['den', 'ความเข้ม (0-15)', 15, 0, 15, 1], ['spd', 'ความเร็ว (2-6)', 2, 2, 6, 1], ['ox', 'เลื่อนขวา (mm)', 0, -20, 20, 0.5], ['oy', 'เลื่อนลง (mm)', 0, -20, 20, 0.5], ['ble', 'ความเร็วส่งแบบ BLE (KB/วินาที)', 4, 1, 20, 1]].forEach(function (f) { %>
       <label><%= t(f[1]) %><input type="number" id="xp_<%= f[0] %>" value="<%= f[2] %>" min="<%= f[3] %>" max="<%= f[4] %>" step="<%= f[5] %>"></label><% }) %>
     </div></details>
 </div>
@@ -16,4 +16,4 @@
   <div class="row"><button type="button" class="btn" id="xpYes"><%= t('ใช่') %></button><button type="button" class="btn ghost" id="xpNo"><%= t('ไม่ใช่') %></button></div>
 </dialog>
 <script>window.XPL = { connected: <%- t.js('เชื่อมต่อแล้ว:') %>, none: <%- t.js('ยังไม่ได้เชื่อมต่อเครื่องพิมพ์') %>, browser: <%- t.js('เบราว์เซอร์นี้เชื่อมต่อเครื่องพิมพ์ไม่ได้ ให้ใช้ Chrome หรือ Edge และเปิดเว็บผ่าน https') %>, noChannel: <%- t.js('เชื่อมต่อได้ แต่ไม่พบช่องส่งข้อมูลพิมพ์ของเครื่องนี้') %>, sending: <%- t.js('กำลังส่งไปเครื่องพิมพ์...') %>, done: <%- t.js('ส่งไปเครื่องพิมพ์แล้ว') %>, failed: <%- t.js('พิมพ์ไม่สำเร็จ:') %>, noChoice: <%- t.js('ยังไม่ได้เลือกเครื่องพิมพ์') %>, again: <%- t.js('พิมพ์อีกครั้ง') %>, offline: <%- t.js('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้') %> };</script>
-<script src="/static/xp420b.js?v=1"></script>
+<script src="/static/xp420b.js?v=3"></script>

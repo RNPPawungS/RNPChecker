@@ -6,7 +6,7 @@ var XP420B = (function () {
   var L = window.XPL, $ = function (id) { return document.getElementById(id); };
   var SV = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', 0xff00, 0x18f0, 0xfff0, 0xffe0, 0xffe5, 0xae30, 0xfee7];
   var CH = '49535343-8841-43f4-a8d4-ecbe34729bb3';
-  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy'];
+  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble'];
   var link = null, queue = Promise.resolve(), waiting = 0;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem('xp_' + k)); } catch (e) { return null; } },
@@ -52,7 +52,7 @@ var XP420B = (function () {
     var ch = found.find(function (c) { return c.uuid === CH; }) || found[0];
     if (!ch) { gatt.disconnect(); throw Error(L.noChannel); }
     var l = {
-      name: dev.name || 'BLE', size: 180,
+      name: dev.name || 'BLE', size: 180, paced: true,
       write: function (b) { return ch.properties.write ? ch.writeValueWithResponse(b) : ch.writeValueWithoutResponse(b); },
       close: async function () { gatt.disconnect(); },
     };
@@ -71,10 +71,17 @@ var XP420B = (function () {
     if (!r.ok || !/octet-stream/.test(r.headers.get('content-type'))) { var e = await r.json().catch(function () { return {}; }); throw Error(e.error || L.offline); }
     return new Uint8Array(await r.arrayBuffer());
   }
+  // Bluetooth LE has no flow control up to the printer: data sent faster than it can take is lost without an error, and a label with
+  // missing bytes never prints. So BLE sends at most xp_ble KB a second (SPP waits for the printer by itself).
   async function write(bytes) {
-    var l = link;
+    var l = link, gap = l && l.paced ? l.size / Math.min(20, Math.max(1, parseFloat($('xp_ble').value) || 4)) : 0; // ms for one piece
     try {
-      for (var i = 0; i < bytes.length; i += l.size) { if (link !== l) throw Error(L.none); await l.write(bytes.slice(i, i + l.size)); }
+      for (var i = 0; i < bytes.length; i += l.size) {
+        if (link !== l) throw Error(L.none);
+        var next = Date.now() + gap;
+        await l.write(bytes.slice(i, i + l.size)); say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait');
+        if (gap) await new Promise(function (ok) { setTimeout(ok, Math.max(0, next - Date.now())); });
+      }
     } catch (e) { await drop(); throw e; } // a job cut in the middle: connect again before the next one
   }
   /** jobs one after another; a label is named in every message, so that a failed one can be printed again. */
@@ -100,6 +107,9 @@ var XP420B = (function () {
   function print(labels) {
     return run(labels.map(function (l) { return l.id; }), L.done + ' ' + labels.map(function (l) { return l.box_no + ' / ' + l.waybill_no; }).join(', '), labels);
   }
+
+  // leaving the page cuts the job, and the printer then waits for the rest of the picture
+  window.addEventListener('beforeunload', function (e) { if (waiting) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---- "print the label?" ----
   var open = null;
