@@ -6,7 +6,7 @@ var XP420B = (function () {
   var L = window.XPL, $ = function (id) { return document.getElementById(id); };
   var SV = ['49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e', 0xff00, 0x18f0, 0xfff0, 0xffe0, 0xffe5, 0xae30, 0xfee7];
   var CH = '49535343-8841-43f4-a8d4-ecbe34729bb3';
-  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble'];
+  var FIELDS = ['w', 'h', 'gap', 'den', 'spd', 'ox', 'oy', 'ble', 'off'];
   var target = null, picking = null, link = null, queue = Promise.resolve(), waiting = 0, printingUntil = 0, idle = null;
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem('xp_' + k)); } catch (e) { return null; } },
@@ -23,24 +23,34 @@ var XP420B = (function () {
   }
   function drawLink() {
     $('xpDot').className = 'xpdot' + (link ? ' on' : target ? ' ready' : '');
+    $('xpOff').hidden = !link;
     $('xpName').textContent = link ? L.connected + ' ' + target.name : target ? L.ready + ' ' + target.name : L.none;
   }
 
-  // ---- printer: chosen once, connected to print and until the label is out, so that other computers can use it in between ----
+  // ---- what was done and how long it took, to find out where a print stops ----
+  var stepAt = 0;
+  function step(text) {
+    var now = Date.now(), i = $('xpInfo');
+    i.textContent += (i.textContent ? ' · ' : target.kind.toUpperCase() + ' · ') + text + ' (' + ((now - stepAt) / 1000).toFixed(1) + 's)'; stepAt = now;
+  }
+
+  // ---- printer: chosen once; stays connected, or disconnects xp_off seconds after a print so that other computers can use it ----
   // target = { kind, name, open() } the chosen printer; link = { size, paced, write(), close(), lost } the open connection
   function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
   function within(ms, p) { return Promise.race([p, wait(ms).then(function () { throw Error(L.noAnswer); })]); }
 
   function serialTarget(port) {
     return { kind: 'spp', name: 'Bluetooth SPP', open: async function () {
-      await port.open({ baudRate: 9600, bufferSize: 4096 });
-      return {
+      // connecting can hang without an answer, so every step has a time limit
+      try { await within(15000, port.open({ baudRate: 9600, bufferSize: 4096 })); } catch (e) { if (!port.writable) throw e; } // open already: use it
+      var l = {
         size: 2048,
-        write: async function (b) { var w = port.writable.getWriter(); try { await w.write(b); } finally { w.releaseLock(); } },
-        // closing the stream first sends what is still waiting; port.close() alone throws it away
-        close: async function () { try { await within(20000, port.writable.close()); } finally { await port.close(); } },
-        cut: function () { return port.close(); },
+        write: async function (b) { var w = port.writable.getWriter(); try { await within(60000, w.write(b)); } finally { w.releaseLock(); } },
+        close: function () { return within(10000, port.close()); }, // only after the label is out: throws away what is still waiting
       };
+      l.cut = l.close;
+      port.addEventListener('disconnect', function () { l.lost = true; }, { once: true });
+      return l;
     } };
   }
   function bleTarget(dev) {
@@ -101,10 +111,11 @@ var XP420B = (function () {
 
   async function join() {
     if (link && !link.lost) return;
+    if (link) await release(true);
     // another computer may be printing: try again for a while
     for (var until = Date.now() + 30000; ;) {
-      try { link = await target.open(); drawLink(); await wait(500); return; } catch (e) {
-        console.error(e);
+      try { link = await target.open(); drawLink(); await wait(500); step(L.stepOpen); return; } catch (e) {
+        console.error(e); step(L.stepOpen + ' ✖ ' + e.name + ': ' + e.message);
         if (Date.now() > until) throw Error(L.busy + ' (' + e.message + ')');
         say(L.trying, 'wait'); await wait(1500);
       }
@@ -122,7 +133,8 @@ var XP420B = (function () {
   function printMs() { return (Number($('xp_h').value) + Number($('xp_gap').value)) / (Math.max(2, Number($('xp_spd').value)) * 25.4) * 1000 + 2000; }
   function releaseLater() {
     clearTimeout(idle);
-    idle = setTimeout(function () { queue = queue.then(function () { if (!waiting) return release(); }); }, Math.max(0, printingUntil - Date.now()) + 4000);
+    var off = Number($('xp_off').value) * 1000; if (!(off > 0)) return;
+    idle = setTimeout(function () { queue = queue.then(function () { if (!waiting) return release(); }); }, Math.max(off, printingUntil - Date.now()));
   }
   function settings() { return new URLSearchParams(FIELDS.map(function (k) { return [k, $('xp_' + k).value]; })); }
   async function job(name) {
@@ -137,10 +149,11 @@ var XP420B = (function () {
     for (var i = 0; i < bytes.length; i += l.size) {
       if (l.lost) throw Error(L.cut);
       var next = Date.now() + gap;
-      try { await l.write(bytes.slice(i, i + l.size)); } catch (e) { console.error(e); throw Error(L.cut); }
+      try { await l.write(bytes.slice(i, i + l.size)); } catch (e) { console.error(e); step(L.stepSend + ' ' + i + '/' + bytes.length + ' ✖ ' + e.name + ': ' + e.message); throw Error(L.cut); }
       say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait');
       if (gap) await wait(Math.max(0, next - Date.now()));
     }
+    step(L.stepSend + ' ' + bytes.length);
   }
   /** Jobs one after another, then the connection is closed. picked: a printer being chosen; else the one in use, remembered or asked for. */
   function run(names, done, retry, picked) {
@@ -154,6 +167,7 @@ var XP420B = (function () {
     waiting++; clearTimeout(idle);
     queue = queue.then(async function () {
       var left = names.slice();
+      stepAt = Date.now(); $('xpInfo').textContent = '';
       try {
         if (picked) await release();
         await ready;
@@ -161,6 +175,7 @@ var XP420B = (function () {
         say(L.connecting, 'wait');
         for (var next = left[0]; ; next = left[0]) {
           var bytes = left.length ? await job(next) : null; // made before connecting: the printer is taken for as short as possible
+          if (bytes) step(L.stepJob);
           await join();
           if (!bytes) break;
           if (Date.now() < printingUntil) { say(L.printing, 'wait'); await wait(printingUntil - Date.now()); }
@@ -229,7 +244,11 @@ var XP420B = (function () {
   var saved = store.get('set') || {};
   FIELDS.forEach(function (k) { if (saved[k] == null) return; $('xp_' + k).value = saved[k]; });
   $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); store.set('set', o); });
-  // choosing also connects once, to see that the printer answers
+  // choosing also connects, to see that the printer answers
+  $('xpOff').onclick = function () {
+    clearTimeout(idle); waiting++;
+    queue = queue.then(async function () { await wait(Math.max(0, printingUntil - Date.now())); await release(); say(''); waiting--; });
+  };
   $('xpSpp').onclick = function () { run([], L.chosen, null, choose('spp')); };
   $('xpBle').onclick = function () { run([], L.chosen, null, choose('ble')); };
   $('xpTest').onclick = function () { run(['test'], L.done); };
