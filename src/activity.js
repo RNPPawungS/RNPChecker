@@ -96,7 +96,7 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
         return `${r.corder === 'bw' ? 'Box → Waybill' : 'Waybill → Box'}: ${r.in1} / ${r.in2} · ${res}`;
       }
       case 'label_print': return `Box No. ${m.box} · Waybill No. ${m.wb}`;
-      case 'printer_save': return [String(m.kind).toUpperCase(), m.kind === 'ble' && m.name].filter(Boolean).join(' · ');
+      case 'printer_save': return [m.kind === 'sys' ? t('เครื่องพิมพ์ในคอม') : String(m.kind).toUpperCase(), m.kind === 'ble' && m.name].filter(Boolean).join(' · ');
       case 'waybill_template': return `${t({ add: 'เพิ่ม', edit: 'แก้ไข', delete: 'ลบ' }[m.op] || m.op)}: ${m.name}`;
       case 'log_keep': return `${t(KEEP[m.from] || m.from)} → ${t(KEEP[m.to] || m.to)}`;
       case 'log_purge': return (m.auto ? t('อัตโนมัติ') + ' · ' : '') + t('เก่ากว่า {p}', { p: t(KEEP[m.keep] || m.keep) }) + ' · '

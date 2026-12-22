@@ -17,12 +17,12 @@ const STATES = { pending: 'รอเทียบกับ Sheet', match: 'ตร
 const safe = (s) => String(s).replace(/[^0-9A-Za-z._-]/g, '_').slice(0, 64);
 
 module.exports = function labels(app, { db, auth, log }) {
-  const pngOf = (file) => path.basename(file).replace(/\.pdf$/, '.png');
-  const unlink = (file) => Promise.all([path.basename(file), pngOf(file)].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
+  // .v2: drawn with PDFium; the .png of before (wrong Chinese characters) is not used any more and goes when the new one is made
+  const pngOf = (file, v = '.v2') => path.basename(file).replace(/\.pdf$/, `${v}.png`);
+  const unlink = (file) => Promise.all([path.basename(file), pngOf(file), pngOf(file, '')].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
 
   async function render(file, s) {
-    const pdf = await openPdf(await fs.promises.readFile(path.join(DIR, path.basename(file))));
-    try { return await tspl.labelBitmap(await pdf.getPage(1), s); } finally { pdf.loadingTask.destroy().catch(() => {}); }
+    return tspl.labelBitmap(await fs.promises.readFile(path.join(DIR, path.basename(file))), s);
   }
   /** The PNG of a label; made now when it is not there yet. */
   async function png(file) {
@@ -31,6 +31,7 @@ module.exports = function labels(app, { db, auth, log }) {
     const data = await tspl.writePng(await render(file, tspl.settings()));
     const part = `${to}.${crypto.randomBytes(4).toString('hex')}.part`; // never a half-written picture under the real name
     await fs.promises.writeFile(part, data, { mode: 0o640 }); await fs.promises.rename(part, to);
+    fs.promises.unlink(path.join(DIR, pngOf(file, ''))).catch(() => {});
     return data;
   }
   // after an import, one at a time, so that the import does not wait for it
@@ -112,7 +113,9 @@ module.exports = function labels(app, { db, auth, log }) {
     try {
       const l = await load(req.params.id);
       if (!l) return res.status(404).send(req.t('ไม่พบไฟล์ใบปะหน้านี้'));
-      const data = await png(l.file);
+      const s = tspl.settings(req.query);
+      const data = tspl.isStored(s) ? await png(l.file) : await tspl.writePng(await render(l.file, s));
+      if (req.query.print) log(req, 'label_print', { box: l.box_no, wb: l.waybill_no }); // printed through the computer's own printer
       res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="${safe(l.box_no)}_${safe(l.waybill_no)}.png"` }).end(data);
     } catch (e) { next(e); }
   });
@@ -137,7 +140,7 @@ module.exports = function labels(app, { db, auth, log }) {
     try {
       const b = req.body || {}; const set = {};
       for (const [k, [def, min, max]] of Object.entries(PRINTER_SET)) { const v = parseFloat(b.set?.[k]); set[k] = String(Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def); }
-      const p = { kind: ['spp', 'ble', 'usb'].includes(b.kind) ? b.kind : 'spp', name: String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64), set, at: Date.now() };
+      const p = { kind: ['spp', 'ble', 'usb', 'sys'].includes(b.kind) ? b.kind : 'spp', name: String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64), set, at: Date.now() };
       await db.query('UPDATE users SET printer=? WHERE id=?', [JSON.stringify(p), req.user.id]);
       log(req, 'printer_save', { kind: p.kind, name: p.name });
       res.json(p);
