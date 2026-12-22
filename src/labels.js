@@ -3,6 +3,7 @@
 // They are printed from Ref Check on the XP-420B (tspl.js, public/xp420b.js) and compared with the Google Sheet (sheet.js syncLabels).
 // The files hold names and addresses: they are only served to signed-in users and deleted after WAYBILL_LABEL_DAYS days.
 const crypto = require('crypto');
+const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { openPdf } = require('./labelread');
@@ -127,6 +128,20 @@ module.exports = function labels(app, { db, auth, log }) {
       log(req, 'label_print', { box: l.box_no, wb: l.waybill_no });
       sendJob(res, job);
     } catch (e) { console.error('label print', e.message); res.status(500).json({ error: e.message }); }
+  });
+
+  // the printer and print settings of a user, the same on every computer (users.printer). A browser neither shows nor takes a MAC
+  // address, so a BLE printer is known by its Bluetooth name
+  const PRINTER_SET = { ...tspl.SETTINGS, ble: [8, 1, 20], spp: [10, 1, 100], off: [0, 0, 600] };
+  app.post('/printer/profile', auth, express.json({ limit: '2kb' }), async (req, res) => {
+    try {
+      const b = req.body || {}; const set = {};
+      for (const [k, [def, min, max]] of Object.entries(PRINTER_SET)) { const v = parseFloat(b.set?.[k]); set[k] = String(Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def); }
+      const p = { kind: b.kind === 'ble' ? 'ble' : 'spp', name: String(b.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64), set, at: Date.now() };
+      await db.query('UPDATE users SET printer=? WHERE id=?', [JSON.stringify(p), req.user.id]);
+      log(req, 'printer_save', { kind: p.kind, name: p.name });
+      res.json(p);
+    } catch (e) { console.error('printer profile', e.message); res.status(500).json({ error: e.message }); }
   });
 
   return { save, forCheck };

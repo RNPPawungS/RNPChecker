@@ -27,6 +27,7 @@ const ACTIONS = {
   dim_export: ['file', 'ส่งออก Excel (ชั่งน้ำหนัก)'],
   dim_map: ['file', 'Map ไฟล์ Dimension'],
   label_print: ['check', 'พิมพ์ waybill label'],
+  printer_save: ['check', 'บันทึกเครื่องพิมพ์'],
   log_keep: ['maint', 'ตั้งค่าเก็บ log'],
   log_purge: ['maint', 'Purge log'],
   waybill_template: ['maint', 'Template ใบปะหน้า (Import Waybill)'],
@@ -95,6 +96,7 @@ module.exports = function activity(app, { db, auth, admin, dmy }) {
         return `${r.corder === 'bw' ? 'Box → Waybill' : 'Waybill → Box'}: ${r.in1} / ${r.in2} · ${res}`;
       }
       case 'label_print': return `Box No. ${m.box} · Waybill No. ${m.wb}`;
+      case 'printer_save': return [m.kind === 'ble' ? 'BLE' : 'SPP', m.name].filter(Boolean).join(' · ');
       case 'waybill_template': return `${t({ add: 'เพิ่ม', edit: 'แก้ไข', delete: 'ลบ' }[m.op] || m.op)}: ${m.name}`;
       case 'log_keep': return `${t(KEEP[m.from] || m.from)} → ${t(KEEP[m.to] || m.to)}`;
       case 'log_purge': return (m.auto ? t('อัตโนมัติ') + ' · ' : '') + t('เก่ากว่า {p}', { p: t(KEEP[m.keep] || m.keep) }) + ' · '

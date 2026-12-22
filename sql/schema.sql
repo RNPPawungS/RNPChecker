@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   last_login_at TIMESTAMP NULL,
   deleted_at TIMESTAMP NULL,          -- deleted users stay so upload / check history keeps their email
+  printer TEXT NULL,                  -- JSON: the label printer and print settings the user saved (labels.js)
   INDEX idx_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
