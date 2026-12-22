@@ -285,6 +285,7 @@ var XP420B = (function () {
 
   // ---- printer bar ----
   var saved = store.get('set') || {};
+  if (saved.fast == null && saved.ble === '4') delete saved.ble; // the old default: the printer takes about 7 KB/s, tried on the real one
   FIELDS.forEach(function (k) { if (saved[k] == null) return; $('xp_' + k).value = saved[k]; });
   $('xpSet').addEventListener('change', function () { var o = {}; FIELDS.forEach(function (k) { o[k] = $('xp_' + k).value; }); store.set('set', o); });
   // choosing also connects, to see that the printer answers
