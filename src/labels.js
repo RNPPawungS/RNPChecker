@@ -17,12 +17,12 @@ const STATES = { pending: 'รอเทียบกับ Sheet', match: 'ตร
 const safe = (s) => String(s).replace(/[^0-9A-Za-z._-]/g, '_').slice(0, 64);
 
 module.exports = function labels(app, { db, auth, log }) {
-  const pngOf = (file) => path.basename(file).replace(/\.pdf$/, '.png');
-  const unlink = (file) => Promise.all([path.basename(file), pngOf(file)].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
+  // .v2: drawn with PDFium; the .png of before (wrong Chinese characters) is not used any more and goes when the new one is made
+  const pngOf = (file, v = '.v2') => path.basename(file).replace(/\.pdf$/, `${v}.png`);
+  const unlink = (file) => Promise.all([path.basename(file), pngOf(file), pngOf(file, '')].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
 
   async function render(file, s) {
-    const pdf = await openPdf(await fs.promises.readFile(path.join(DIR, path.basename(file))));
-    try { return await tspl.labelBitmap(await pdf.getPage(1), s); } finally { pdf.loadingTask.destroy().catch(() => {}); }
+    return tspl.labelBitmap(await fs.promises.readFile(path.join(DIR, path.basename(file))), s);
   }
   /** The PNG of a label; made now when it is not there yet. */
   async function png(file) {
@@ -31,6 +31,7 @@ module.exports = function labels(app, { db, auth, log }) {
     const data = await tspl.writePng(await render(file, tspl.settings()));
     const part = `${to}.${crypto.randomBytes(4).toString('hex')}.part`; // never a half-written picture under the real name
     await fs.promises.writeFile(part, data, { mode: 0o640 }); await fs.promises.rename(part, to);
+    fs.promises.unlink(path.join(DIR, pngOf(file, ''))).catch(() => {});
     return data;
   }
   // after an import, one at a time, so that the import does not wait for it

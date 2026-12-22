@@ -2,10 +2,13 @@
 // SPEED, DENSITY, BITMAP, PRINT). Same commands, picture rules and default settings as the xp420b project
 // (github.com/RNPPawungS/xp420b); the browser only sends the bytes to the printer over Bluetooth (public/xp420b.js).
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const { PDFiumLibrary } = require('@hyzyla/pdfium');
 
 const DPMM = 8; // 203 dpi
 const EDGE = DPMM; // 1 mm free on each side
 const THRESHOLD = 160;
+const FINE = 4;
+const MAX_DOTS = 100e6; // of the whole page as it is drawn (a byte each); more only when a small part of a page fills the label
 // setting -> [default, min, max]
 const SETTINGS = { w: [100, 20, 108], h: [150, 10, 300], gap: [2, 0, 10], den: [15, 0, 15], spd: [2, 2, 6], fast: [1, 0, 1], ox: [0, -20, 20], oy: [0, -20, 20] };
 
@@ -19,21 +22,38 @@ const size = (s) => { const wb = Math.ceil((s.w * DPMM) / 8); return { wb, W: wb
 const head = (s) => `\r\nSIZE ${s.w} mm,${s.h} mm\r\nGAP ${s.gap} mm,0 mm\r\nDIRECTION 1\r\nREFERENCE 0,0\r\nSPEED ${Math.round(s.spd)}\r\nDENSITY ${Math.round(s.den)}\r\nCLS\r\n`;
 const grey = (d, i) => d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
 
-async function draw(page, viewport, w, h) {
-  const canvas = createCanvas(w, h); const g = canvas.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
-  await page.render({ canvas, canvasContext: g, viewport }).promise;
-  return canvas;
+// Drawn with PDFium and not with PDF.js: the Chinese font of the Taiwan labels (DFKai-SB) puts its strokes in place with the
+// instructions inside the font, which PDF.js does not run, so that parts of the characters were misplaced or missing.
+let pdfium = null;
+async function openPage(buffer) {
+  pdfium = pdfium || PDFiumLibrary.init().catch((e) => { pdfium = null; throw e; });
+  const doc = await (await pdfium).loadDocument(new Uint8Array(buffer));
+  try { return { doc, page: doc.getPage(0) }; } catch (e) { doc.destroy(); throw e; }
+}
+/** The whole page in w x h dots, one grey byte per dot. PDFium puts letters on whole dots, and so also the bars of a barcode font. */
+async function draw(page, w, h) {
+  const { data } = await page.render({ width: w, height: h, scale: 1, colorSpace: 'Gray', render: 'bitmap' });
+  return { d: data, w, h };
 }
 
 /** The part of the picture that is not white. */
-function inkBox(canvas) {
-  const { width: w, height: h } = canvas; const d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+function inkBox({ d, w, h }) {
   let a = w; let b = h; let e = -1; let f = -1;
-  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) if (grey(d, i) < 235) { if (x < a) a = x; if (x > e) e = x; if (y < b) b = y; f = y; }
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (d[i] < 235) { if (x < a) a = x; if (x > e) e = x; if (y < b) b = y; f = y; }
   if (e < 0) return { x: 0, y: 0, w, h };
   a = Math.max(0, a - 1); b = Math.max(0, b - 1);
   return { x: a, y: b, w: Math.min(w, e + 2) - a, h: Math.min(h, f + 2) - b };
+}
+/** A part of the picture as a canvas of w x h dots, each the average of n x n dots of the picture (white where it goes over the edge). */
+function cut(pic, x0, y0, w, h, n) {
+  const canvas = createCanvas(w, h); const g = canvas.getContext('2d'); const im = g.createImageData(w, h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    let sum = 0;
+    for (let v = y0 + y * n; v < y0 + y * n + n; v++) for (let u = x0 + x * n; u < x0 + x * n + n; u++) sum += u < pic.w && v < pic.h ? pic.d[v * pic.w + u] : 255;
+    im.data.fill(sum / (n * n), i, i + 3); im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return canvas;
 }
 
 function pack(d, W, H) {
@@ -42,16 +62,22 @@ function pack(d, W, H) {
   return bits;
 }
 
-/** The page without its white margins, as large as the label allows (turned when that is clearly larger), black and white. */
-async function labelBitmap(page, s) {
+/** The first page of a PDF without its white margins, as large as the label allows (turned when that is clearly larger), black and white. */
+async function labelBitmap(buffer, s) {
   const { wb, W, H } = size(s);
-  const v = page.getViewport({ scale: 1 }); const q = 1200 / Math.max(v.width, v.height);
-  const pv = page.getViewport({ scale: q });
-  const b = inkBox(await draw(page, pv, Math.round(pv.width), Math.round(pv.height)));
-  const up = Math.min((W - 2 * EDGE) / b.w, (H - 2 * EDGE) / b.h); const side = Math.min((W - 2 * EDGE) / b.h, (H - 2 * EDGE) / b.w);
-  const turn = side > up * 1.15; const k = turn ? side : up;
-  // drawn again at the exact size of the printer's dots, so that bars and letters stay sharp
-  const pic = await draw(page, page.getViewport({ scale: q * k, offsetX: -b.x * k, offsetY: -b.y * k }), 2 * Math.round((b.w * k) / 2), 2 * Math.round((b.h * k) / 2));
+  const { doc, page } = await openPage(buffer); let turn; let pic;
+  try {
+    const { originalWidth: pw, originalHeight: ph } = page.getOriginalSize(); const q = 1200 / Math.max(pw, ph);
+    const w = Math.max(1, Math.round(pw * q)); const h = Math.max(1, Math.round(ph * q));
+    const b = inkBox(await draw(page, w, h));
+    const up = Math.min((W - 2 * EDGE) / b.w, (H - 2 * EDGE) / b.h); const side = Math.min((W - 2 * EDGE) / b.h, (H - 2 * EDGE) / b.w);
+    turn = side > up * 1.15; const k = turn ? side : up;
+    // drawn again at the exact size of the printer's dots, so that bars and letters stay sharp; FINE times larger and averaged, so
+    // that the bars of a barcode font keep their widths
+    const n = Math.max(1, Math.min(FINE, Math.floor(Math.sqrt(MAX_DOTS / (w * h)) / k))); const z = Math.min(k * n, Math.sqrt(MAX_DOTS / (w * h)));
+    const fine = await draw(page, Math.round(w * z), Math.round(h * z));
+    pic = cut(fine, Math.round(b.x * z), Math.round(b.y * z), 2 * Math.round((b.w * z) / n / 2), 2 * Math.round((b.h * z) / n / 2), n);
+  } finally { doc.destroy(); }
   const canvas = createCanvas(W, H); const g = canvas.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
   g.translate(W / 2 + Math.round(s.ox * DPMM), H / 2 + Math.round(s.oy * DPMM)); if (turn) g.rotate(Math.PI / 2);
@@ -125,7 +151,7 @@ function bitmapJob(r, s) {
   return Buffer.concat([Buffer.from(`${head(s)}BITMAP 0,0,${r.wb},${r.H},0,`), r.bits, Buffer.from('\r\nPRINT 1,1\r\n')]);
 }
 
-const labelJob = async (page, s) => bitmapJob(await labelBitmap(page, s), s);
+const labelJob = async (buffer, s) => bitmapJob(await labelBitmap(buffer, s), s);
 
 /** The picture of labelBitmap as a PNG (lossless: the same dots come back from readPng). */
 async function writePng({ bits, wb, W, H }) {
