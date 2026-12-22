@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { openPdf } = require('./labelread');
+const barcode = require('./barcode');
 const tspl = require('./tspl');
 
 const DIR = (process.env.WAYBILL_LABEL_DIR || path.join(__dirname, '..', 'waybill-labels')).trim();
@@ -53,18 +54,18 @@ module.exports = function labels(app, { db, auth, log }) {
    */
   async function forCheck(box, waybills) {
     try {
-      const [rows] = await db.query('SELECT id, box_no, waybill_no FROM waybill_labels WHERE box_no=? OR waybill_no IN (?) ORDER BY waybill_no', [box, waybills]);
+      const [rows] = await db.query('SELECT id, box_no, waybill_no FROM waybill_labels WHERE box_no IN (?) OR waybill_no IN (?) ORDER BY waybill_no', [barcode.boxForms([box]), waybills]);
       const has = new Set(waybills.map((w) => w.toUpperCase()));
-      const fits = (l) => l.box_no.toUpperCase() === box.toUpperCase() && has.has(l.waybill_no.toUpperCase());
+      const fits = (l) => barcode.boxKey(l.box_no) === barcode.boxKey(box) && has.has(l.waybill_no.toUpperCase());
       return { labels: rows.filter(fits), wrong: rows.filter((l) => !fits(l)) };
     } catch (e) { console.error('labels', e.message); return { labels: [], wrong: [] }; }
   }
 
   app.get('/data/waybill/labels', auth, async (req, res, next) => {
     try {
-      const q = String(req.query.q || '').trim().slice(0, 64); const state = STATES[req.query.state] ? req.query.state : '';
+      const q = barcode.waybill(req.query.q); const state = STATES[req.query.state] ? req.query.state : '';
       const where = []; const args = [];
-      if (q) { where.push('(box_no LIKE ? OR waybill_no LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+      if (q) { where.push("(box_no LIKE ? OR waybill_no LIKE ? OR box_no IN (?))"); args.push(`%${q}%`, `%${q}%`, barcode.boxForms([q])); }
       if (state) { where.push('sheet_state=?'); args.push(state); }
       const sql = where.length ? 'WHERE ' + where.join(' AND ') : '';
       const page = Math.max(1, parseInt(req.query.page, 10) || 1);

@@ -569,6 +569,7 @@ const ZH = {
 
 // Stored / composed Thai messages, piece by piece (same order as FRAG in i18n.js)
 const FRAG_ZH = [
+  [/\(มีกล่องย่อย: /g, '(子箱：'],
   [/Box No ใน pdf ไม่ถูกต้อง/g, 'PDF 中的 Box No 不正確'],
   [/AWB ใน pdf ไม่ถูกต้อง/g, 'PDF 中的 AWB 不正確'],
   [/\(ในระบบ: /g, '(系統中：'],

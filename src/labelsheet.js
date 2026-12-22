@@ -6,7 +6,7 @@ const barcode = require('./barcode');
 
 const SEP = ' | ';
 const NOTE = { box: 'Box No ใน pdf ไม่ถูกต้อง', awb: 'AWB ใน pdf ไม่ถูกต้อง' };
-const boxKey = (v) => barcode.strip(v).toUpperCase();
+const { boxKey } = barcode; // 81000-1 and 810001 are the same box
 const awbKey = (v) => barcode.waybill(v, { layout: false }).toUpperCase();
 /** remark with our note replaced by `note` ('' = taken out); everything else stays. */
 const remarkWith = (old, note) => [note, ...String(old || '').split(SEP).map((p) => p.trim()).filter((p) => p && !Object.values(NOTE).includes(p))].filter(Boolean).join(SEP).slice(0, 1000);

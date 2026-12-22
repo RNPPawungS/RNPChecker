@@ -2,7 +2,7 @@
 const express = require('express');
 
 // Scanned numbers are cleaned by barcode.js (Thai keyboard layout, *, ^, Codabar letters, AIM IDs, control characters)
-const { forms, best } = require('./barcode');
+const { forms, best, boxForms } = require('./barcode');
 const { checkTime } = require('./sheet');
 
 function dmy(v) {
@@ -30,13 +30,8 @@ module.exports = function registerChecker(app, { db, auth, sheet = null, labels 
   const onDay = (day) => (day ? ' AND operation_date=?' : '');
   const args = (v, day) => (day ? [v, day] : [v]);
   // sub-boxes: a box is 5 digits, a sub-box adds "-n" (51000-1); a scanner may drop the dash (510001), so a box lookup
-  // tries both spellings after the forms of the scan
-  const subBox = (v) => {
-    let m = /^(\d{5})-(\d{1,3})$/.exec(v); if (m) return m[1] + m[2];
-    m = /^(\d{5})(\d{1,3})$/.exec(v); return m ? `${m[1]}-${m[2]}` : null;
-  };
+  // tries both spellings after the forms of the scan (boxForms)
   const dashed = (v) => { const m = /^(\d{5})(\d{1,3})$/.exec(v); return m ? `${m[1]}-${m[2]}` : v; };
-  const boxForms = (fs) => [...new Set(fs.flatMap((f) => [f, subBox(f)]).filter(Boolean))];
   // each lookup takes the forms of one scan (as scanned, then without Codabar letters) and uses the first that exists
   const byWaybill = async (fs, day) => {
     for (const wb of fs) {
@@ -68,6 +63,13 @@ module.exports = function registerChecker(app, { db, auth, sheet = null, labels 
     return b ? ` (Box นี้อยู่ในวันที่ ${dmy(b.operation_date)})` : '';
   };
 
+  // only on "not found": a box number typed without its "-n" (81000 when the data has 81000-1, 81000-2)
+  const subBoxes = async (fs) => {
+    const main = fs.find((f) => /^\d{5}$/.test(f)); if (!main) return '';
+    const [rows] = await db.query('SELECT DISTINCT box_no FROM packings WHERE box_no LIKE ? ORDER BY LENGTH(box_no), box_no LIMIT 21', [`${main}-%`]);
+    return rows.length ? ` (มีกล่องย่อย: ${rows.slice(0, 20).map((r) => r.box_no).join(', ')}${rows.length > 20 ? ', ...' : ''})` : '';
+  };
+
   // remembers the last tab in a cookie so a refresh / revisit opens the same check type
   app.get('/checker', auth, async (req, res) => {
     const saved = /(?:^|;\s*)ck_tab=(ref|cross|dim)/.exec(req.headers.cookie || '');
@@ -95,7 +97,7 @@ module.exports = function registerChecker(app, { db, auth, sheet = null, labels 
     } else {
       out = { result: 'not_found', input: q,
         message: (type === 'waybill' ? 'ไม่พบ Waybill No. นี้' : type === 'box' ? 'ไม่พบ Box No. นี้' : 'ไม่พบทั้ง Waybill No. และ Box No.') + on
-          + await otherDate(type !== 'box' ? qs : null, type !== 'waybill' ? qs : null, day) };
+          + await otherDate(type !== 'box' ? qs : null, type !== 'waybill' ? qs : null, day) + (type !== 'waybill' ? await subBoxes(qs) : '') };
     }
     if (out.result === 'found' && labels) { // labels from an imported PDF: the page asks to print them
       const l = await labels.forCheck(out.box_no, wb ? [wb.waybill_no] : box.map((r) => r.waybill_no));

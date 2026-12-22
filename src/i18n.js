@@ -604,6 +604,7 @@ const EN = {
 
 // Messages composed in code or stored in the database: translated piece by piece (applied in order, all matches).
 const FRAG = [
+  [/\(มีกล่องย่อย: /g, '(sub-boxes: '],
   [/Box No ใน pdf ไม่ถูกต้อง/g, 'Box No in the PDF is wrong'],
   [/AWB ใน pdf ไม่ถูกต้อง/g, 'AWB in the PDF is wrong'],
   [/\(ในระบบ: /g, '(in the system: '],

@@ -11,6 +11,7 @@ const multer = require('multer');
 const { openPdf, readPage, renderPage, checkZones } = require('./labelread');
 const { saveImport } = require('./importcore');
 const { buildRow, toDate } = require('./parse');
+const { boxForms, boxKey } = require('./barcode');
 const lock = require('./lock');
 
 const KEEP_MS = 30 * 60 * 1000;
@@ -78,8 +79,8 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
       }
       const boxes = [...new Set(rows.map((r) => r.box).filter(Boolean))]; const inBox = {};
       for (let i = 0; i < boxes.length; i += 500) {
-        const [f] = await db.query('SELECT box_no, waybill_no FROM packings WHERE box_no IN (?)', [boxes.slice(i, i + 500)]);
-        f.forEach((x) => { (inBox[x.box_no] = inBox[x.box_no] || []).push(x.waybill_no); });
+        const [f] = await db.query('SELECT box_no, waybill_no FROM packings WHERE box_no IN (?)', [boxForms(boxes.slice(i, i + 500))]);
+        f.forEach((x) => { (inBox[boxKey(x.box_no)] = inBox[boxKey(x.box_no)] || []).push(x.waybill_no); });
       }
       const token = crypto.randomBytes(16).toString('hex');
       while (reads.size >= MAX_READS) reads.delete(reads.keys().next().value);
@@ -101,12 +102,12 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
     for (let i = 0; i < rows.length; i += 500) {
       const part = rows.slice(i, i + 500).filter((r) => !r.errors.length);
       if (!part.length) continue;
-      const [found] = await db.query('SELECT box_no, waybill_no, operation_date FROM packings WHERE waybill_no IN (?) OR box_no IN (?)', [part.map((r) => r.waybill), part.map((r) => r.box)]);
+      const [found] = await db.query('SELECT box_no, waybill_no, operation_date FROM packings WHERE waybill_no IN (?) OR box_no IN (?)', [part.map((r) => r.waybill), boxForms(part.map((r) => r.box))]);
       for (const r of part) {
         const same = found.find((x) => up(x.waybill_no) === up(r.waybill));
-        if (same && up(same.box_no) === up(r.box)) { r.date = same.operation_date; r.box = same.box_no; continue; }
+        if (same && boxKey(same.box_no) === boxKey(r.box)) { r.date = same.operation_date; r.box = same.box_no; continue; }
         if (same) { r.errors.push(`Box No ใน pdf ไม่ถูกต้อง (ในระบบ: ${same.box_no})`); continue; }
-        const inBox = found.filter((x) => up(x.box_no) === up(r.box)).map((x) => x.waybill_no);
+        const inBox = found.filter((x) => boxKey(x.box_no) === boxKey(r.box)).map((x) => x.waybill_no);
         if (inBox.length) r.errors.push(`AWB ใน pdf ไม่ถูกต้อง (ในระบบ: ${inBox.slice(0, 5).join(', ')})`);
       }
     }
