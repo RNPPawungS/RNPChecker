@@ -7,7 +7,12 @@
     <div class="qr"><%- qr %></div>
     <p class="muted sm"><%= t('QR ใช้ได้') %> <span id="left"><%= ttlMin %>:00</span> <%= t('นาที') %> · <a href="/app/pair"><%= t('สร้าง QR ใหม่') %></a></p>
     <div id="pairst" class="pairst wait" aria-live="polite"><span class="dot"></span><span id="pairtx"><%= t('รอเครื่อง handheld สแกน QR นี้...') %></span></div>
-    <details class="sm"><summary><%= t('แสดงรหัส (กรณีพิมพ์เอง)') %></summary><p class="mono" style="word-break:break-all"><%= code %></p></details>
+    <% if (old) { %>
+      <p class="sm"><%= t('QR นี้สำหรับแอปรุ่น 1.4.2 หรือเก่ากว่า') %> · <a href="/app/pair"><%= t('กลับไปใช้รหัส 6 หลัก') %></a></p>
+    <% } else { %>
+      <p style="margin:8px 0 0"><%= t('หรือพิมพ์รหัสนี้ในแอป') %><br><b class="mono" style="font-size:30px;letter-spacing:6px"><%= code %></b></p>
+      <p class="muted sm"><%= t('1 รหัสใช้ได้ 1 เครื่อง') %> · <a href="/app/pair?old=1"><%= t('แอปรุ่น 1.4.2 หรือเก่ากว่า') %></a></p>
+    <% } %>
   </div>
   <div class="card center">
     <h3><span class="step">2</span><%= t('ติดตั้งแอป') %></h3>

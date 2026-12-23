@@ -101,7 +101,38 @@ final class Api {
         return send("POST", path, out.toByteArray(), "multipart/form-data; boundary=" + b, true, 60000);
     }
 
+    /** A file from the server (the label job for the printer); the server draws the label first, which can take a while. */
+    byte[] getBytes(String path) throws Exception {
+        Reply r = exchange("GET", path, null, null, true, 60000);
+        if (r.status < 400 && r.type.contains("octet-stream")) return r.body;
+        throw error(r.status, json(r));
+    }
+
+    private static final class Reply { int status; String type; byte[] body; }
+
+    private static JSONObject json(Reply r) {
+        try { return new JSONObject(new String(r.body, "UTF-8")); } catch (Exception e) { return null; }
+    }
+
+    private static HttpError error(int status, JSONObject json) {
+        String msg = json != null ? json.optString("error", "") : "";
+        String code = json != null ? json.optString("code", "") : "";
+        if (msg.isEmpty()) {
+            msg = status == 404 ? "เซิร์ฟเวอร์ยังไม่รองรับแอป (ต้องอัปเดตเว็บเป็นเวอร์ชันล่าสุด)"
+                    : status >= 500 ? "เซิร์ฟเวอร์ผิดพลาด (" + status + ")"
+                    : "เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (" + status + ")";
+        }
+        return new HttpError(status, msg, code);
+    }
+
     private JSONObject send(String method, String path, byte[] body, String contentType, boolean withToken, int readTimeout) throws Exception {
+        Reply r = exchange(method, path, body, contentType, withToken, readTimeout);
+        JSONObject json = json(r);
+        if (r.status >= 400 || json == null) throw error(r.status, json);
+        return json;
+    }
+
+    private Reply exchange(String method, String path, byte[] body, String contentType, boolean withToken, int readTimeout) throws Exception {
         URL url = new URL(server() + path);
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         if (c instanceof HttpsURLConnection && sslFactory != null) {
@@ -129,38 +160,29 @@ final class Api {
                 os.close();
             }
             int status = c.getResponseCode();
-            String text = read(status >= 400 ? c.getErrorStream() : c.getInputStream());
-            JSONObject json = null;
-            try { json = new JSONObject(text); } catch (Exception ignored) {}
             if (status >= 300 && status < 400) {
                 // the web app redirects to /login when not signed in
                 throw new HttpError(401, "กรุณาเข้าสู่ระบบใหม่", "auth");
             }
-            if (status >= 400 || json == null) {
-                String msg = json != null ? json.optString("error", "") : "";
-                String code = json != null ? json.optString("code", "") : "";
-                if (msg.isEmpty()) {
-                    msg = status == 404 ? "เซิร์ฟเวอร์ยังไม่รองรับแอป (ต้องอัปเดตเว็บเป็นเวอร์ชันล่าสุด)"
-                            : status >= 500 ? "เซิร์ฟเวอร์ผิดพลาด (" + status + ")"
-                            : "เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (" + status + ")";
-                }
-                throw new HttpError(status, msg, code);
-            }
-            return json;
+            Reply r = new Reply();
+            r.status = status;
+            r.type = String.valueOf(c.getContentType());
+            r.body = read(status >= 400 ? c.getErrorStream() : c.getInputStream());
+            return r;
         } catch (SSLException e) {
             if (trust != null && trust.lastFingerprint != null) throw new UntrustedCert(trust.lastFingerprint);
             throw e;
         }
     }
 
-    private static String read(InputStream in) throws Exception {
-        if (in == null) return "";
+    private static byte[] read(InputStream in) throws Exception {
+        if (in == null) return new byte[0];
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         in.close();
-        return out.toString("UTF-8");
+        return out.toByteArray();
     }
 
     static String sha256(Certificate cert) throws Exception {
