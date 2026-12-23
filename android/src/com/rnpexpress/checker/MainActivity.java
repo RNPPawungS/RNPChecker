@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
         String code = checkerShown ? Scan.switchCode(raw) : Scan.loginCode(raw);
         if (code != null) { askSwitchUser(code); return; }
         if (!checkerShown) {
-            if (loginStatus != null) status(loginStatus, "นี่ไม่ใช่ QR สำหรับเข้าสู่ระบบ กรุณายิง QR จากหน้าเว็บ", BAD);
+            if (loginStatus != null) status(loginStatus, Scan.notCode(raw), BAD);
             buzz(R_BAD);
             return;
         }
@@ -658,7 +658,7 @@ public class MainActivity extends Activity {
         if (e == loginInput) {
             e.setText("");
             if (Scan.clean(raw).isEmpty()) return;
-            status(loginStatus, "นี่ไม่ใช่ QR สำหรับเข้าสู่ระบบ กรุณายิง QR จากหน้าเว็บ", BAD);
+            status(loginStatus, Scan.notCode(raw), BAD);
             buzz(R_BAD);
             return;
         }
@@ -1824,7 +1824,7 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private StateListDrawable pressable(int bg, int pressed, int stroke, int radius) {
+    StateListDrawable pressable(int bg, int pressed, int stroke, int radius) {
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_pressed}, round(pressed, radius, stroke));
         s.addState(new int[]{}, round(bg, radius, stroke));

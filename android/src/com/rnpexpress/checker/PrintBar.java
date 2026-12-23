@@ -24,12 +24,14 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -55,7 +57,7 @@ final class PrintBar implements Printer.Listener {
     private final Printer printer;
 
     // on the page
-    private TextView dot, status;
+    private TextView dot, status, mac;
     private Button again;
     private LinearLayout askBox;
     private long askedAt;
@@ -89,35 +91,53 @@ final class PrintBar implements Printer.Listener {
         r.addView(dot);
         status = a.text("", 13, MainActivity.INK, false);
         status.setPadding(a.dp(6), a.dp(3), a.dp(4), a.dp(3));
-        status.setMaxLines(4);
+        status.setEllipsize(TextUtils.TruncateAt.END);
         r.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        mac = a.text("", 13, MainActivity.INK, false);
+        mac.setSingleLine(true);
+        mac.setPadding(0, a.dp(3), a.dp(8), a.dp(3));
+        r.addView(mac);
         again = a.chip("พิมพ์อีกครั้ง", true);
         again.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { printer.print(printer.retry()); a.refocus(); }
         });
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(a.dp(92), a.dp(36));
+        again.setSingleLine(true); // wider than 92dp when the text size of the phone needs it
+        again.setMinWidth(a.dp(92));
+        again.setMinimumWidth(a.dp(92));
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, a.dp(36));
         ap.rightMargin = a.dp(4);
         r.addView(again, ap);
-        Button set = a.chip("เครื่องพิมพ์", false);
+        ImageView set = new ImageView(a);
+        set.setImageDrawable(new PrinterIcon(a.dp(22), MainActivity.INK));
+        set.setScaleType(ImageView.ScaleType.CENTER);
+        set.setBackground(a.pressable(Color.WHITE, 0xFFE5E7EB, 0xFFD1D5DB, a.dp(8)));
+        set.setContentDescription("เครื่องพิมพ์");
         set.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(); } });
-        r.addView(set, new LinearLayout.LayoutParams(a.dp(88), a.dp(36)));
+        r.addView(set, new LinearLayout.LayoutParams(a.dp(48), a.dp(36)));
         draw();
         return r;
     }
 
+    /** The dot says the state: grey = no printer chosen, green = ready, blue = working, red = failed. */
     private void draw() {
         if (status != null) {
             int st = printer.state();
             String name = printer.chosen() ? printer.name(printer.kind()) : "";
-            String s = st != Printer.NONE ? printer.message() : name.isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : (printer.connected() ? "เชื่อมต่อแล้ว: " : "พร้อมพิมพ์: ") + name;
+            String s = st != Printer.NONE ? printer.message() : name.isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : name;
+            boolean ready = st == Printer.NONE && !name.isEmpty();
+            status.setMaxLines(ready ? 1 : 4); // a long printer name is cut, the MAC address never
             status.setText(s);
+            mac.setText(ready ? printer.mac().replace("MAC address: ", "") : "");
+            mac.setVisibility(mac.length() == 0 ? View.GONE : View.VISIBLE);
             status.setTextColor(st == Printer.FAILED ? MainActivity.BAD : st == Printer.DONE ? MainActivity.OK : st == Printer.WAIT ? BLUE : MainActivity.INK);
-            dot.setTextColor(printer.connected() ? MainActivity.OK : name.isEmpty() ? 0xFF9CA3AF : MainActivity.NF);
+            dot.setTextColor(st == Printer.FAILED ? MainActivity.BAD : st == Printer.WAIT ? BLUE : name.isEmpty() ? 0xFF9CA3AF : MainActivity.OK);
+            dot.setContentDescription(ready ? "พร้อมพิมพ์" : "");
             again.setVisibility(st == Printer.FAILED && !printer.retry().isEmpty() ? View.VISIBLE : View.GONE);
         }
         if (setName != null) {
             String k = wantKind != null ? wantKind : printer.kind();
-            String now = printer.address(k).isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : printer.name(k) + "\n" + printer.address(k);
+            String now = printer.address(k).isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : printer.name(k)
+                    + (printer.message().contains(printer.address(k)) ? "" : "\n" + ("usb".equals(k) ? "" : "MAC address: ") + printer.address(k));
             setName.setText(now + (printer.message().isEmpty() || printer.address(k).isEmpty() ? "" : "\n" + printer.message()));
             setName.setTextColor(printer.state() == Printer.FAILED ? MainActivity.BAD : MainActivity.INK);
         }

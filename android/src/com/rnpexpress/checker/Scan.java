@@ -127,6 +127,13 @@ final class Scan {
         return PAIR.matcher(s).matches() ? s : null;
     }
 
+    /** What to say about a scan on the login screen that is no pairing code. */
+    static String notCode(String raw) {
+        return clean(raw).toLowerCase(java.util.Locale.US).contains("/app/download")
+                ? "นี่คือ QR สำหรับติดตั้งแอป ให้ยิง QR ในช่อง 1 \"เข้าสู่ระบบในแอป\" ที่หน้าเว็บ"
+                : "นี่ไม่ใช่ QR สำหรับเข้าสู่ระบบ กรุณายิง QR จากหน้าเว็บ";
+    }
+
     private static final Pattern SHORT = Pattern.compile("^[0-9A-F]{6}$");
 
     /** A pairing code scanned or typed on the login screen: the 6 hex digits of the web page, or the long one. */
@@ -192,6 +199,8 @@ final class Scan {
             Bundle props = new Bundle();
             props.putBoolean("DPR_DATA_INTENT", true);
             props.putString("DPR_DATA_INTENT_ACTION", ACTION);
+            // else a QR with a link opens the browser instead of reaching the app (Honeywell Launcher then says "You have no permission")
+            props.putBoolean("DPR_LAUNCH_BROWSER", false);
             i.putExtra("com.honeywell.aidc.extra.EXTRA_PROPERTIES", props);
         }
         try { c.sendBroadcast(i); } catch (Exception ignored) {}
