@@ -147,5 +147,14 @@ module.exports = function labels(app, { db, auth, log }) {
     } catch (e) { console.error('printer profile', e.message); res.status(500).json({ error: e.message }); }
   });
 
+  // the program for Windows that passes label jobs to a printer unchanged; it only answers pages of this site
+  app.get('/printer/packing-print.cmd', auth, async (req, res, next) => {
+    try {
+      const origin = new URL(process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).origin;
+      const text = (await fs.promises.readFile(path.join(__dirname, 'packing-print.cmd'), 'latin1')).replace(/__ORIGIN__/g, () => origin).replace(/\r?\n/g, '\r\n');
+      res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store', 'Content-Disposition': 'attachment; filename="packing-print.cmd"' }).end(text, 'latin1');
+    } catch (e) { next(e); }
+  });
+
   return { save, forCheck };
 };
