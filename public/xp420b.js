@@ -134,8 +134,39 @@ var XP420B = (function () {
     } };
   }
 
+  // Windows: the helper program (src/packing-print.cmd) gives the job to an installed printer unchanged, so that the label size in the
+  // job counts and not the paper set in the driver
+  var HELPER = 'http://127.0.0.1:19420';
+  async function helper(path, body) {
+    var r;
+    // the first time the browser may ask whether this site may reach programs on this computer
+    try { r = await within(60000, fetch(HELPER + path, body ? { method: 'POST', body: body, headers: { 'Content-Type': 'application/octet-stream' } } : {})); } catch (e) { console.error(e); e.stop = L.helperOff; throw e; }
+    var a = await r.json();
+    if (!r.ok) { var bad = Error(a.error); bad.stop = a.error; throw bad; }
+    return a;
+  }
+  function helperTarget(name) {
+    return { kind: 'sys', name: name, open: async function () {
+      if ((await helper('/printers')).printers.indexOf(name) < 0) { var e = Error(name); e.stop = L.helperGone + ' ' + name; throw e; }
+      var none = async function () {};
+      return { size: 1e8, write: function (b) { return helper('/print?printer=' + encodeURIComponent(name), b); }, close: none, cut: none };
+    } };
+  }
+  /** Fills the list of printers of this computer; the first time an Xprinter is chosen by itself (any other would print the job as text). */
+  async function findHelper() {
+    var list = (await helper('/printers')).printers, was = store.get('helper');
+    var name = list.indexOf(was) >= 0 ? was : was === '' ? '' : list.find(function (n) { return /xprinter|xp-?\d{3}/i.test(n); }) || '';
+    drawHelper(list, name); store.set('helper', name);
+    return name;
+  }
+  function drawHelper(list, name) {
+    var s = $('xpHelp'); while (s.options.length > 1) s.remove(1);
+    list.forEach(function (n) { s.add(new Option(n, n)); }); s.value = name || '';
+  }
+
   /** The printer used before, without asking; null when the browser does not remember it (BLE: only with a Chrome flag). */
   async function remembered(kind) {
+    if (kind === 'sys') return store.get('helper') ? helperTarget(store.get('helper')) : null;
     if (kind === 'ble') {
       if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return null;
       var dev = (await navigator.bluetooth.getDevices()).find(function (d) { return d.id === store.get('ble') || (bleName() && d.name === bleName()); });
@@ -233,7 +264,7 @@ var XP420B = (function () {
     for (var i = 0; i < bytes.length; i += l.size) {
       if (l.lost) throw Error(L.cut);
       var next = Date.now() + gap;
-      try { await l.write(bytes.slice(i, i + l.size)); } catch (e) { console.error(e); step(L.stepSend + ' ' + i + '/' + bytes.length + ' ✖ ' + e.name + ': ' + e.message); throw Error(L.cut); }
+      try { await l.write(bytes.slice(i, i + l.size)); } catch (e) { console.error(e); step(L.stepSend + ' ' + i + '/' + bytes.length + ' ✖ ' + e.name + ': ' + e.message); throw Error(e.stop || L.cut); }
       say(L.sending + ' ' + Math.min(100, Math.round((i + l.size) / bytes.length * 100)) + '%', 'wait');
       if (gap) await wait(Math.max(0, next - Date.now()));
     }
@@ -285,7 +316,8 @@ var XP420B = (function () {
 
   /** Jobs one after another, then the connection is closed. picked: a printer being chosen; else the one in use, remembered or asked for. */
   function run(names, done, retry, picked) {
-    if ($('xpKind').value === 'sys') return runSys(names, done, retry);
+    if ($('xpKind').value === 'sys' && !picked && !store.get('helper')) return runSys(names, done, retry);
+    if (target === sysTarget) target = null;
     // asked for right away: the browser only shows its list of printers just after a key or click
     if (picked || !(target || picking)) {
       var kind = $('xpKind').value;
@@ -327,7 +359,7 @@ var XP420B = (function () {
     return queue;
   }
   function print(labels) {
-    return run(labels.map(function (l) { return l.id; }), ($('xpKind').value === 'sys' ? L.sysSent : L.done) + ' ' + labels.map(function (l) { return l.box_no + ' / ' + l.waybill_no; }).join(', '), labels);
+    return run(labels.map(function (l) { return l.id; }), ($('xpKind').value === 'sys' && !store.get('helper') ? L.sysSent : L.done) + ' ' + labels.map(function (l) { return l.box_no + ' / ' + l.waybill_no; }).join(', '), labels);
   }
 
   // leaving the page cuts the job, and the printer then waits for the rest of the picture
@@ -403,22 +435,31 @@ var XP420B = (function () {
     clearTimeout(idle); waiting++;
     queue = queue.then(async function () { await wait(Math.max(0, printingUntil - Date.now())); await release(); say(''); waiting--; });
   };
-  $('xpPick').onclick = function () { run([], L.chosen, null, choose($('xpKind').value, true)); };
+  // the printers known to the helper; without it the browser prints
+  function pickSys() {
+    say(L.connecting, 'wait');
+    return findHelper().then(function (name) { return name ? run([], L.chosen, null, Promise.resolve(helperTarget(name))) : run([], ''); }, function (e) {
+      store.set('helper', null); drawHelper([], ''); return run([], '').then(function () { say(e.stop || e.message, 'wait'); });
+    });
+  }
+  $('xpHelp').onchange = function () { store.set('helper', this.value); run([], this.value ? L.chosen : '', null, this.value ? Promise.resolve(helperTarget(this.value)) : null); };
+  $('xpPick').onclick = function () { if ($('xpKind').value === 'sys') return pickSys(); run([], L.chosen, null, choose($('xpKind').value, true)); };
   $('xpTest').onclick = function () { run(['test'], L.done); };
   // the default printer of this browser; "save to my account" makes it the default everywhere
   var can = { spp: navigator.serial, ble: navigator.bluetooth, usb: navigator.usb, sys: true }, kinds = Object.keys(can).filter(function (k) { return can[k]; });
   Array.prototype.forEach.call($('xpKind').options, function (o) { o.disabled = !can[o.value]; });
   $('xpKind').value = can[store.get('kind')] ? store.get('kind') : kinds[0] || 'spp';
-  function drawKind() { var sys = $('xpKind').value === 'sys'; $('xpPick').hidden = sys; $('xpSys').hidden = !sys; }
+  function drawKind() { var sys = $('xpKind').value === 'sys'; $('xpSys').hidden = !sys; }
   var start = ' --kiosk-printing --user-data-dir=C:\\PackingPrint ' + location.origin + '/checker?tab=ref';
   $('xpChrome').textContent = '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"' + start;
   $('xpEdge').textContent = '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"' + start;
   $('xpKind').onchange = function () {
     var kind = this.value; store.set('kind', kind); drawKind();
-    if (kind === 'sys') return run([], '');
+    if (kind === 'sys') return /Windows/.test(navigator.userAgent) ? pickSys() : run([], '');
     run([], L.chosen, null, remembered(kind).then(function (t) { return t || choose(kind); }));
   };
-  drawKind(); if ($('xpKind').value === 'sys') target = sysTarget;
+  if (store.get('helper')) drawHelper([store.get('helper')], store.get('helper'));
+  drawKind(); if ($('xpKind').value === 'sys') target = store.get('helper') ? helperTarget(store.get('helper')) : sysTarget;
   drawLink();
   if (!target) remembered($('xpKind').value).then(function (t) { if (t && !target && !picking) use(t); }).catch(console.error);
   return { ask: ask, print: print };
