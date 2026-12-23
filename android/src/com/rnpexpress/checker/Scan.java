@@ -127,6 +127,24 @@ final class Scan {
         return PAIR.matcher(s).matches() ? s : null;
     }
 
+    private static final Pattern SHORT = Pattern.compile("^[0-9A-F]{6}$");
+
+    /** A pairing code scanned or typed on the login screen: the 6 hex digits of the web page, or the long one. */
+    static String loginCode(String raw) {
+        String s = clean(raw).toUpperCase(java.util.Locale.US);
+        return SHORT.matcher(s).matches() ? s : pairCode(raw);
+    }
+
+    /**
+     * A pairing code scanned while signed in, or null. 6 hex digits can also be a Box No. (510001) or a Label TW (A78783): only a
+     * code with 2 letters or more that is no Codabar scan (A1234B) counts, and the server only makes such codes.
+     */
+    static String switchCode(String raw) {
+        String s = loginCode(raw);
+        if (s == null || s.length() != 6) return s;
+        return s.replaceAll("\\d", "").length() >= 2 && !s.matches("[A-F]\\d{4}[A-F]") ? s : null;
+    }
+
     static boolean isZebra() { return Build.MANUFACTURER != null && Build.MANUFACTURER.toLowerCase().contains("zebra"); }
     static boolean isHoneywell() { return Build.MANUFACTURER != null && Build.MANUFACTURER.toLowerCase().contains("honeywell"); }
 

@@ -97,6 +97,8 @@ public class MainActivity extends Activity {
     private ListView list;
     private final RowAdapter adapter = new RowAdapter();
     private boolean listIsBox;
+    private PrintBar printBar;
+    private int refNo; // the last Ref Check: a late answer must not ask about an earlier scan
     private int scanNo;
     private String lastScan = "";
     private long lastScanAt;
@@ -138,6 +140,7 @@ public class MainActivity extends Activity {
         tab = prefs.getString("tab", "cross");
         dimQ = new DimQueue(getFilesDir(), api);
         dimQ.setListener(dimListener);
+        printBar = new PrintBar(this, prefs, new Printer(this, prefs, api));
 
         root = new FrameLayout(this);
         setContentView(root);
@@ -178,11 +181,13 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         net.shutdownNow();
+        printBar.destroy();
         beeper.release();
     }
 
-    private void registerScanReceiver() {
-        IntentFilter f = Scan.filter();
+    private void registerScanReceiver() { registerScan(scanReceiver, Scan.filter()); }
+
+    void registerScan(BroadcastReceiver scanReceiver, IntentFilter f) {
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 // Android 13+ requires RECEIVER_EXPORTED (0x2) for broadcasts from the scanner service
@@ -192,6 +197,10 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {}
         registerReceiver(scanReceiver, f);
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] names, int[] grants) {
+        if (req == PrintBar.REQ_PERMISSION) printBar.onPermission(grants);
     }
 
     private void handleLink(Intent i) {
@@ -224,7 +233,7 @@ public class MainActivity extends Activity {
         long now = System.currentTimeMillis();
         if (raw.equals(lastScan) && now - lastScanAt < 400) return; // same scan via wedge + intent
         lastScan = raw; lastScanAt = now;
-        String code = Scan.pairCode(raw);
+        String code = checkerShown ? Scan.switchCode(raw) : Scan.loginCode(raw);
         if (code != null) { askSwitchUser(code); return; }
         if (!checkerShown) {
             if (loginStatus != null) status(loginStatus, "นี่ไม่ใช่ QR สำหรับเข้าสู่ระบบ กรุณายิง QR จากหน้าเว็บ", BAD);
@@ -255,11 +264,12 @@ public class MainActivity extends Activity {
         LinearLayout card = card();
         card.addView(text("ยิง QR เพื่อเข้าสู่ระบบ", 22, INK, true));
         TextView how = text("1. บนคอมพิวเตอร์ เข้าเว็บ Packing แล้วเลือกเมนู \"แอป Android (Checker)\"\n" +
-                "2. ยิงบาร์โค้ด QR ที่แสดงบนหน้าจอด้วยเครื่องนี้", 16, INK, false);
+                "2. ยิงบาร์โค้ด QR ที่แสดงบนหน้าจอด้วยเครื่องนี้ หรือพิมพ์รหัส 6 หลักแล้วกด Enter", 16, INK, false);
         how.setPadding(0, dp(8), 0, dp(12));
         how.setLineSpacing(dp(3), 1);
         card.addView(how);
-        loginInput = scanField("ยิง QR ที่นี่");
+        loginInput = scanField("ยิง QR / รหัส 6 หลัก");
+        loginInput.setShowSoftInputOnFocus(true); // the code can be typed too
         card.addView(loginInput, new LinearLayout.LayoutParams(-1, dp(56)));
         loginStatus = text(msg != null ? msg : "", 15, msg != null ? BAD : MUTED, true);
         loginStatus.setPadding(0, dp(10), 0, 0);
@@ -397,13 +407,24 @@ public class MainActivity extends Activity {
         refQ = c1 = null; slots = null;
         if (tab.equals("ref")) buildRef(input); else buildCross(input);
         page.addView(input);
+        final LinearLayout ask = printBar.askView(); // empty on Cross Ref Check
+        if (tab.equals("ref")) {
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
+            pp.setMargins(dp(8), dp(6), dp(8), 0);
+            page.addView(printBar.line(), pp);
+        }
 
         // the result panel scrolls inside the space left on screen (large font / long message must not be cut off at the bottom);
         // keeps room for the history title below it
         resultScroll = new ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
                 int mode = MeasureSpec.getMode(h), size = MeasureSpec.getSize(h);
-                if (mode != MeasureSpec.UNSPECIFIED) h = MeasureSpec.makeMeasureSpec(Math.max(dp(80), size - dp(36)), MeasureSpec.AT_MOST);
+                int below = dp(36);
+                if (ask.getVisibility() == VISIBLE) { // "พิมพ์ waybill label?" under the result must stay on the screen
+                    ask.measure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    below = ask.getMeasuredHeight() + dp(10);
+                }
+                if (mode != MeasureSpec.UNSPECIFIED) h = MeasureSpec.makeMeasureSpec(Math.max(dp(80), size - below), MeasureSpec.AT_MOST);
                 super.onMeasure(w, h);
             }
         };
@@ -416,6 +437,9 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
         rp.setMargins(dp(8), dp(8), dp(8), 0);
         page.addView(resultScroll, rp);
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(-1, -2);
+        kp.setMargins(dp(8), dp(8), dp(8), 0);
+        page.addView(ask, kp);
         renderIdle();
 
         counts = text("", 14, INK, true);
@@ -425,7 +449,25 @@ public class MainActivity extends Activity {
 
         listTitle = text("ประวัติการตรวจวันนี้", 13, MUTED, true);
         listTitle.setPadding(dp(12), dp(8), dp(12), dp(4));
-        page.addView(listTitle);
+        LinearLayout lt = hbox();
+        lt.setGravity(Gravity.CENTER_VERTICAL);
+        lt.addView(listTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        final Button all = chip("ของทุกคน", prefs.getBoolean("allUsers", false));
+        all.setTextSize(12);
+        all.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean on = !prefs.getBoolean("allUsers", false);
+                prefs.edit().putBoolean("allUsers", on).apply();
+                styleChip(all, on);
+                listIsBox = false;
+                refreshLogs(0);
+                refocus();
+            }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(84), dp(28));
+        alp.rightMargin = dp(8);
+        lt.addView(all, alp);
+        page.addView(lt);
         list = new ListView(this);
         list.setAdapter(adapter);
         list.setDivider(new android.graphics.drawable.ColorDrawable(LINE));
@@ -603,7 +645,7 @@ public class MainActivity extends Activity {
         return c1;
     }
 
-    private void refocus() {
+    void refocus() {
         EditText t = checkerShown ? activeField() : loginInput;
         if (t != null) t.requestFocus();
     }
@@ -611,7 +653,7 @@ public class MainActivity extends Activity {
     /** Enter/Tab (or a broadcast scan) on a field. */
     private void submit(EditText e) {
         String raw = e.getText().toString();
-        String code = Scan.pairCode(raw);
+        String code = e == loginInput ? Scan.loginCode(raw) : Scan.switchCode(raw);
         if (code != null) { e.setText(""); askSwitchUser(code); return; }
         if (e == loginInput) {
             e.setText("");
@@ -624,7 +666,7 @@ public class MainActivity extends Activity {
         String v = Scan.clean(raw);
         if (e == refQ) {
             e.setText("");
-            if (!v.isEmpty()) doRef(v);
+            if (!v.isEmpty()) doRef(v); else printBar.enter();
         } else if (e == c1) {
             e.setText("");
             if (!v.isEmpty()) doScan(v);
@@ -644,6 +686,8 @@ public class MainActivity extends Activity {
     private void doRef(final String q) {
         final String type = prefs.getString("refType", "auto");
         final String at = checkTime(); // the moment of the scan (the request may wait in the queue)
+        final int no = ++refNo;
+        printBar.close(); // a scan is the next check, never an answer to "print?"
         startWait(pairs("เลขที่ยิง", Scan.show(q), "hl"));
         if (listIsBox) { listIsBox = false; refreshLogs(0); }
         net.execute(new Runnable() {
@@ -654,7 +698,7 @@ public class MainActivity extends Activity {
                     body.put("type", type);
                     body.put("check_time", at);
                     final JSONObject d = api.post("/api/checker/ref", body);
-                    ui.post(new Runnable() { @Override public void run() { showRef(q, d); } });
+                    ui.post(new Runnable() { @Override public void run() { showRef(q, d, no == refNo); } });
                 } catch (final Exception e) {
                     ui.post(new Runnable() { @Override public void run() { onError(e, null, Scan.show(q)); } });
                 }
@@ -662,8 +706,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void showRef(String q, JSONObject d) {
-        if (!checkerShown) return;
+    /** latest: no other number was scanned since; only then the page asks whether to print the label. */
+    private void showRef(String q, JSONObject d, boolean latest) {
+        if (!checkerShown || !tab.equals("ref")) return;
         if ("not_found".equals(d.optString("result"))) {
             String shown = d.optString("input", Scan.show(q));
             panel(R_NF, "ไม่พบ", pairs("เลขที่ยิง", shown, "hl"), d.optString("message"), shown + " → ไม่พบ");
@@ -699,7 +744,31 @@ public class MainActivity extends Activity {
             adapter.set(rows);
             list.setSelection(0);
         }
+        if (latest) {
+            printBar.ask(d.optJSONArray("labels"), wrongLabels(d.optJSONArray("wrong_labels")));
+            showHero();
+        }
         refreshLogs(1500);
+    }
+
+    /** The question under the result leaves less room for it: on a small screen scroll to the answer (Box No.), not the title. */
+    private void showHero() {
+        resultScroll.post(new Runnable() {
+            @Override public void run() {
+                View hero = resultBox == null ? null : resultBox.findViewWithTag("hero");
+                if (hero == null) return;
+                int bottom = hero.getBottom() + dp(6);
+                if (bottom > resultScroll.getHeight()) resultScroll.scrollTo(0, Math.min(hero.getTop() - dp(4), bottom - resultScroll.getHeight()));
+            }
+        });
+    }
+
+    /** Labels of an imported PDF that say something else than the data: never offered for printing, only told. */
+    private static String wrongLabels(JSONArray w) {
+        if (w == null || w.length() == 0) return null;
+        StringBuilder b = new StringBuilder("⚠ ใบปะหน้าใน pdf ไม่ตรงกับข้อมูลในระบบ จึงไม่ให้พิมพ์:");
+        for (int i = 0; i < w.length(); i++) b.append("\nBox No. ").append(w.optJSONObject(i).optString("box_no")).append(" / Waybill No. ").append(w.optJSONObject(i).optString("waybill_no"));
+        return b.toString();
     }
 
     /** Cross Ref Check: the server says which field the scan is and checks the set once every field is in. */
@@ -822,7 +891,7 @@ public class MainActivity extends Activity {
             net.execute(new Runnable() {
                 @Override public void run() {
                     try {
-                        final JSONObject d = api.get("/api/checker/logs");
+                        final JSONObject d = api.get("/api/checker/logs" + (prefs.getBoolean("allUsers", false) ? "?all=1" : ""));
                         ui.post(new Runnable() { @Override public void run() { showLogs(d); } });
                     } catch (final Exception e) {
                         ui.post(new Runnable() {
@@ -875,7 +944,8 @@ public class MainActivity extends Activity {
             boolean has2 = !(r.isNull("input2") || r.optString("input2").isEmpty());
             String in = pts && has2 ? r.optString("input2") + " / " + r.optString("input1") + (r.isNull("input3") || r.optString("input3").isEmpty() ? "" : " / " + r.optString("input3"))
                     : r.optString("input1") + (has2 ? " → " + r.optString("input2") : "");
-            out.add(new Row(time, in, type + " · " + (r.isNull("detail") ? "" : r.optString("detail")), color, tag));
+            String by = prefs.getBoolean("allUsers", false) && !r.isNull("email") ? r.optString("email").replaceAll("@.*", "") + " · " : "";
+            out.add(new Row(time, in, by + type + " · " + (r.isNull("detail") ? "" : r.optString("detail")), color, tag));
         }
         listTitle.setText("ประวัติการตรวจวันนี้ (" + out.size() + ")");
         adapter.set(out);
@@ -953,6 +1023,7 @@ public class MainActivity extends Activity {
 
         if (heroValues != null && heroValues.length > 0) {
             LinearLayout hero = vbox();
+            hero.setTag("hero");
             hero.setBackground(round(Color.WHITE, dp(12), 0));
             hero.setPadding(dp(12), dp(6), dp(12), dp(8));
             hero.addView(text(heroLabel, 14, MUTED, true));
@@ -1052,7 +1123,7 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean("vibrate", true) && vibrator != null) try { vibrator.vibrate(25); } catch (Exception ignored) {}
     }
 
-    private void buzz(int cls) {
+    void buzz(int cls) {
         if (prefs.getBoolean("sound", true)) beeper.play(cls == R_OK);
         if (prefs.getBoolean("vibrate", true) && vibrator != null) {
             try {
@@ -1711,7 +1782,7 @@ public class MainActivity extends Activity {
         e.setBackground(g);
     }
 
-    private Button chip(String label, boolean on) {
+    Button chip(String label, boolean on) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
@@ -1725,13 +1796,13 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private void styleChip(Button b, boolean on) {
+    void styleChip(Button b, boolean on) {
         b.setTextColor(on ? Color.WHITE : INK);
         b.setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
         b.setBackground(pressable(on ? INK : Color.WHITE, on ? 0xFF000000 : 0xFFE5E7EB, on ? 0 : 0xFFD1D5DB, dp(8)));
     }
 
-    private Button button(String label, int bg, int fg, boolean border) {
+    Button button(String label, int bg, int fg, boolean border) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
@@ -1744,7 +1815,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private CheckBox check(String label, boolean on) {
+    CheckBox check(String label, boolean on) {
         CheckBox c = new CheckBox(this);
         c.setText(label);
         c.setTextSize(15);
@@ -1760,7 +1831,7 @@ public class MainActivity extends Activity {
         return s;
     }
 
-    private GradientDrawable round(int color, int radius, int stroke) {
+    GradientDrawable round(int color, int radius, int stroke) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(radius);
@@ -1778,13 +1849,13 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private LinearLayout vbox() {
+    LinearLayout vbox() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
     }
 
-    private LinearLayout hbox() {
+    LinearLayout hbox() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.HORIZONTAL);
         return l;
@@ -1799,7 +1870,7 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private TextView text(String s, int sp, int color, boolean bold) {
+    TextView text(String s, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
@@ -1814,9 +1885,9 @@ public class MainActivity extends Activity {
         t.setTextColor(color);
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     // ------------------------------------------------------------------ list
 
