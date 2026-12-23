@@ -117,7 +117,8 @@ final class PrintBar implements Printer.Listener {
         }
         if (setName != null) {
             String k = wantKind != null ? wantKind : printer.kind();
-            String now = printer.address(k).isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : printer.name(k) + "\n" + printer.address(k);
+            String now = printer.address(k).isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : printer.name(k)
+                    + (printer.message().contains(printer.address(k)) ? "" : "\n" + ("usb".equals(k) ? "" : "MAC address: ") + printer.address(k));
             setName.setText(now + (printer.message().isEmpty() || printer.address(k).isEmpty() ? "" : "\n" + printer.message()));
             setName.setTextColor(printer.state() == Printer.FAILED ? MainActivity.BAD : MainActivity.INK);
         }

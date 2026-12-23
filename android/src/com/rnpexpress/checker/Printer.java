@@ -97,6 +97,7 @@ final class Printer {
     private String linkTo;
     private long printingUntil;
     private Future<?> idle;
+    private String note = ""; // added to every message of a test print: the MAC address of the printer
 
     // shown by the page (UI thread)
     private int state = NONE;
@@ -157,6 +158,17 @@ final class Printer {
         run(names, "ส่งไปเครื่องพิมพ์แล้ว " + what, labels);
     }
 
+    /** "MAC address: ..." of the printer in use; "" for USB or when none is chosen. */
+    String mac() { return "usb".equals(kind()) || !chosen() ? "" : "MAC address: " + address(kind()); }
+
+    /** The test label with the MAC address next to its QR code. */
+    static byte[] withMac(byte[] job, String mac) throws Exception {
+        String s = new String(job, "ISO-8859-1");
+        int at = s.lastIndexOf("PRINT ");
+        if (at < 0 || mac.isEmpty()) return job;
+        return (s.substring(0, at) + "TEXT 250,200,\"3\",0,1,1,\"" + mac.replace(": ", ":\"\r\nTEXT 250,236,\"3\",0,1,1,\"") + "\"\r\n" + s.substring(at)).getBytes("ISO-8859-1");
+    }
+
     void test() { run(Arrays.asList("test"), "ส่งไปเครื่องพิมพ์แล้ว (ทดสอบ)", null); }
 
     /** Connects, to see that the printer just chosen answers. */
@@ -185,6 +197,8 @@ final class Printer {
             @Override public void run() {
                 if (idle != null) idle.cancel(false);
                 List<String> left = new ArrayList<>(names);
+                boolean test = left.contains("test");
+                note = test && !mac().isEmpty() ? "\n" + mac() : "";
                 try {
                     if (!chosen()) throw new Stop("ยังไม่ได้เลือกเครื่องพิมพ์");
                     say(WAIT, "กำลังเชื่อมต่อเครื่องพิมพ์...", null);
@@ -192,6 +206,7 @@ final class Printer {
                         byte[] job = null;
                         if (!left.isEmpty()) { // made before connecting: the printer is taken for as short as possible
                             job = api.getBytes("/waybill/label/" + left.get(0) + ".tspl?" + query());
+                            if (test) job = withMac(job, mac());
                             double ink = inkOf(job);
                             if (ink >= 0 && ink < 0.2) throw new Stop("ภาพใบปะหน้าว่างเปล่า ตรวจ PDF ที่หน้าเว็บ"); // never feed an empty sheet
                         }
@@ -223,7 +238,8 @@ final class Printer {
         return "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (" + e.getClass().getSimpleName() + ")";
     }
 
-    private void say(final int st, final String msg, final List<Label> again) {
+    private void say(final int st, String text, final List<Label> again) {
+        final String msg = text.isEmpty() ? "" : text + note;
         ui.post(new Runnable() {
             @Override public void run() {
                 state = st; message = msg; retry = again != null ? again : new ArrayList<Label>();
