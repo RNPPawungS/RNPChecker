@@ -603,6 +603,7 @@ const EN = {
   "เลือกเครื่องพิมพ์": "Choose printer",
   "เครื่องพิมพ์ default": "Default printer",
   "ส่งไปหน้าพิมพ์ของคอมแล้ว": "Sent to the computer's printing",
+  "กระดาษในไดรเวอร์ตั้งไว้ประมาณ {paper} มม. เล็กกว่าป้าย เบราว์เซอร์จึงย่อป้ายลง ให้ตั้งขนาดกระดาษของไดรเวอร์และในหน้าต่างพิมพ์เป็น {label} มม. แล้วพิมพ์ใหม่": "The paper in the driver is set to about {paper} mm, smaller than the label, so the browser shrinks the label. Set the paper size in the driver and in the print window to {label} mm, then print again",
   "เปิดเครื่องพิมพ์ USB โดยตรงไม่ได้ เพราะระบบของคอมใช้เครื่องนี้อยู่ ให้เปลี่ยนเครื่องพิมพ์ default เป็น \"เครื่องพิมพ์ในคอม\"": "The USB printer can't be opened directly because the computer's own system is using it. Set the default printer to \"Printer on this computer\"",
   "เปิดเว็บจาก Shortcut นี้เสมอ ครั้งแรกต้องเข้าสู่ระบบใหม่ จากนั้นทุกงานจะออกที่เครื่องพิมพ์เริ่มต้นทันที": "Always open the site from this shortcut. Sign in again the first time; after that every job goes straight to the default printer",
   "คลิกขวาที่ Desktop › New › Shortcut แล้ววางบรรทัดของเบราว์เซอร์ที่ใช้": "Right-click the desktop › New › Shortcut and paste the line of your browser",

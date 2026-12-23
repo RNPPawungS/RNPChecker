@@ -248,6 +248,21 @@ var XP420B = (function () {
       'div+div{break-before:page}img{position:absolute;left:0;top:0;width:' + w + 'mm;height:' + h + 'mm;image-rendering:pixelated}p{margin:8mm;padding:5mm;border:1mm solid;font:7mm sans-serif}</style>' +
       names.map(function (n) { return '<div>' + (n === 'test' ? '<p>XP-420B OK<br>' + w + ' x ' + h + ' mm</p>' : '<img src="/waybill/label/' + Number(n) + '.png?print=1&amp;' + q.toString().replace(/&/g, '&amp;') + '">') + '</div>'; }).join('');
   }
+  // Chrome shrinks the label when the paper set in the driver is smaller, and tells nobody. When it starts to print, a page can ask
+  // for the size between the default margins (0.4 inch), so the paper is about 20.8 mm larger. Other browsers: not known.
+  function onPaper(win, seen) {
+    if (!window.chrome) return;
+    win.matchMedia('print').addEventListener('change', function (e) {
+      if (!e.matches) return;
+      var mm = ['min-width', 'min-height'].map(function (k) { for (var n = 10; n < 500 && win.matchMedia('(' + k + ':' + (n + 1) + 'mm)').matches;) n++; return Math.round(n + 20.8); });
+      seen(mm);
+    });
+  }
+  function tooSmall(mm) {
+    var up = function (a, b) { return a - b; }, label = [Number($('xp_w').value), Number($('xp_h').value)], p = mm.slice().sort(up), l = label.slice().sort(up);
+    if (p[0] > l[0] - 4 && p[1] > l[1] - 4) return '';
+    return L.paper.replace('{paper}', mm.join(' x ')).replace(/\{label\}/g, label.join(' x '));
+  }
   function runSys(names, done, retry) {
     waiting++; clearTimeout(idle);
     queue = queue.then(async function () {
@@ -259,8 +274,10 @@ var XP420B = (function () {
         var f = document.createElement('iframe'); f.id = 'xpFrame'; f.className = 'xpframe'; f.srcdoc = sysPage(names);
         await within(30000, new Promise(function (ok) { f.onload = ok; document.body.append(f); }));
         for (var img of f.contentDocument.images) if (!img.naturalWidth) throw Error(L.offline);
+        var small = '', sent = false;
+        onPaper(f.contentWindow, function (mm) { small = tooSmall(mm); if (small && sent) say(small, 'bad'); });
         f.contentWindow.print(); // the frame stays until the next print: the browser may still be reading it
-        say(done, 'ok');
+        sent = true; say(small || done, small ? 'bad' : 'ok');
       } catch (e) { console.error(e); say(L.failed + ' ' + e.message, 'bad', retry); } finally { waiting--; }
     });
     return queue;
