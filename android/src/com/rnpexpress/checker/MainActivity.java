@@ -1824,7 +1824,7 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private StateListDrawable pressable(int bg, int pressed, int stroke, int radius) {
+    StateListDrawable pressable(int bg, int pressed, int stroke, int radius) {
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_pressed}, round(pressed, radius, stroke));
         s.addState(new int[]{}, round(bg, radius, stroke));
