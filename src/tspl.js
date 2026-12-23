@@ -62,16 +62,15 @@ function pack(d, W, H) {
   return bits;
 }
 
-/** The first page of a PDF without its white margins, as large as the label allows (turned when that is clearly larger), black and white. */
+/** The first page of a PDF without its white margins, as large as the label allows, black and white. Never turned: always the way up it has in the PDF. */
 async function labelBitmap(buffer, s) {
   const { wb, W, H } = size(s);
-  const { doc, page } = await openPage(buffer); let turn; let pic;
+  const { doc, page } = await openPage(buffer); let pic;
   try {
     const { originalWidth: pw, originalHeight: ph } = page.getOriginalSize(); const q = 1200 / Math.max(pw, ph);
     const w = Math.max(1, Math.round(pw * q)); const h = Math.max(1, Math.round(ph * q));
     const b = inkBox(await draw(page, w, h));
-    const up = Math.min((W - 2 * EDGE) / b.w, (H - 2 * EDGE) / b.h); const side = Math.min((W - 2 * EDGE) / b.h, (H - 2 * EDGE) / b.w);
-    turn = side > up * 1.15; const k = turn ? side : up;
+    const k = Math.min((W - 2 * EDGE) / b.w, (H - 2 * EDGE) / b.h);
     // drawn again at the exact size of the printer's dots, so that bars and letters stay sharp; FINE times larger and averaged, so
     // that the bars of a barcode font keep their widths
     const n = Math.max(1, Math.min(FINE, Math.floor(Math.sqrt(MAX_DOTS / (w * h)) / k))); const z = Math.min(k * n, Math.sqrt(MAX_DOTS / (w * h)));
@@ -80,7 +79,7 @@ async function labelBitmap(buffer, s) {
   } finally { doc.destroy(); }
   const canvas = createCanvas(W, H); const g = canvas.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-  g.translate(W / 2 + Math.round(s.ox * DPMM), H / 2 + Math.round(s.oy * DPMM)); if (turn) g.rotate(Math.PI / 2);
+  g.translate(W / 2 + Math.round(s.ox * DPMM), H / 2 + Math.round(s.oy * DPMM));
   g.drawImage(pic, -pic.width / 2, -pic.height / 2);
   return { bits: pack(g.getImageData(0, 0, W, H).data, W, H), wb, W, H };
 }
