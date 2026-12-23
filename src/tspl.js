@@ -62,15 +62,20 @@ function pack(d, W, H) {
   return bits;
 }
 
-/** The first page of a PDF without its white margins, as large as the label allows, black and white. Never turned: always the way up it has in the PDF. */
-async function labelBitmap(buffer, s) {
+const ORIENTS = ['auto', 'portrait', 'landscape'];
+/**
+ * The first page of a PDF without its white margins, as large as the label allows, black and white.
+ * orient: portrait = the way up it has in the PDF, landscape = turned by 90 degrees, auto = turned when it gets clearly larger.
+ */
+async function labelBitmap(buffer, s, orient = 'auto') {
   const { wb, W, H } = size(s);
-  const { doc, page } = await openPage(buffer); let pic;
+  const { doc, page } = await openPage(buffer); let turn; let pic;
   try {
     const { originalWidth: pw, originalHeight: ph } = page.getOriginalSize(); const q = 1200 / Math.max(pw, ph);
     const w = Math.max(1, Math.round(pw * q)); const h = Math.max(1, Math.round(ph * q));
     const b = inkBox(await draw(page, w, h));
-    const k = Math.min((W - 2 * EDGE) / b.w, (H - 2 * EDGE) / b.h);
+    const up = Math.min((W - 2 * EDGE) / b.w, (H - 2 * EDGE) / b.h); const side = Math.min((W - 2 * EDGE) / b.h, (H - 2 * EDGE) / b.w);
+    turn = orient === 'landscape' || (orient !== 'portrait' && side > up * 1.15); const k = turn ? side : up;
     // drawn again at the exact size of the printer's dots, so that bars and letters stay sharp; FINE times larger and averaged, so
     // that the bars of a barcode font keep their widths
     const n = Math.max(1, Math.min(FINE, Math.floor(Math.sqrt(MAX_DOTS / (w * h)) / k))); const z = Math.min(k * n, Math.sqrt(MAX_DOTS / (w * h)));
@@ -79,7 +84,7 @@ async function labelBitmap(buffer, s) {
   } finally { doc.destroy(); }
   const canvas = createCanvas(W, H); const g = canvas.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-  g.translate(W / 2 + Math.round(s.ox * DPMM), H / 2 + Math.round(s.oy * DPMM));
+  g.translate(W / 2 + Math.round(s.ox * DPMM), H / 2 + Math.round(s.oy * DPMM)); if (turn) g.rotate(Math.PI / 2);
   g.drawImage(pic, -pic.width / 2, -pic.height / 2);
   return { bits: pack(g.getImageData(0, 0, W, H).data, W, H), wb, W, H };
 }
@@ -150,7 +155,7 @@ function bitmapJob(r, s) {
   return Buffer.concat([Buffer.from(`${head(s)}BITMAP 0,0,${r.wb},${r.H},0,`), r.bits, Buffer.from('\r\nPRINT 1,1\r\n')]);
 }
 
-const labelJob = async (buffer, s) => bitmapJob(await labelBitmap(buffer, s), s);
+const labelJob = async (buffer, s, orient) => bitmapJob(await labelBitmap(buffer, s, orient), s);
 
 /** The picture of labelBitmap as a PNG (lossless: the same dots come back from readPng). */
 async function writePng({ bits, wb, W, H }) {
@@ -172,4 +177,4 @@ function testJob(s) {
   return Buffer.from(`${head(s)}BOX 16,16,${W - 16},${H - 16},4\r\nTEXT 48,60,"3",0,2,2,"XP-420B OK"\r\nTEXT 48,130,"3",0,1,1,"${s.w} x ${s.h} mm"\r\nQRCODE 48,190,M,8,A,0,"XP-420B"\r\nPRINT 1,1\r\n`);
 }
 
-module.exports = { SETTINGS, settings, labelBitmap, labelJob, bitmapJob, writePng, readPng, isStored, testJob };
+module.exports = { SETTINGS, ORIENTS, settings, labelBitmap, labelJob, bitmapJob, writePng, readPng, isStored, testJob };

@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const { openPdf } = require('./labelread');
+const { openPdf, whichTemplate } = require('./labelread');
 const barcode = require('./barcode');
 const tspl = require('./tspl');
 
@@ -17,32 +17,45 @@ const STATES = { pending: 'รอเทียบกับ Sheet', match: 'ตร
 const safe = (s) => String(s).replace(/[^0-9A-Za-z._-]/g, '_').slice(0, 64);
 
 module.exports = function labels(app, { db, auth, log }) {
-  // the version goes up when labels are drawn in another way: the pictures of before are not used any more and go when the new one is made
-  const OLD = ['', '.v2']; // .v3: never turned
-  const pngOf = (file, v = '.v3') => path.basename(file).replace(/\.pdf$/, `${v}.png`);
-  const unlink = (file) => Promise.all([path.basename(file), pngOf(file), ...OLD.map((v) => pngOf(file, v))].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
+  // one picture for each way to print it. A plain .png is from before PDFium (wrong Chinese characters) and goes when a new one is made
+  const PNG = { auto: '.v2', portrait: '.v3', landscape: '.v4' };
+  const pngOf = (file, v) => path.basename(file).replace(/\.pdf$/, `${v}.png`);
+  const unlink = (file) => Promise.all([path.basename(file), ...['', ...Object.values(PNG)].map((v) => pngOf(file, v))].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
 
-  async function render(file, s) {
-    return tspl.labelBitmap(await fs.promises.readFile(path.join(DIR, path.basename(file))), s);
+  async function render(file, s, orient) {
+    return tspl.labelBitmap(await fs.promises.readFile(path.join(DIR, path.basename(file))), s, orient);
+  }
+  /** How the template of a label wants it printed: auto, portrait or landscape. A label from before migration 014 gets its template now. */
+  async function orientOf(l) {
+    let id = l.template_id;
+    if (id === null) {
+      const [rows] = await db.query('SELECT id, zones FROM waybill_templates WHERE enabled=1 ORDER BY name');
+      const pdf = await openPdf(await fs.promises.readFile(path.join(DIR, path.basename(l.file))));
+      try { const t = await whichTemplate(await pdf.getPage(1), rows.map((r) => ({ id: r.id, zones: JSON.parse(r.zones) })), l.waybill_no); id = t ? t.id : 0; } finally { pdf.loadingTask.destroy().catch(() => {}); }
+      await db.query('UPDATE waybill_labels SET template_id=?, updated_at=updated_at WHERE id=? AND file=?', [id, l.id, l.file]);
+    }
+    const [[t]] = id ? await db.query('SELECT orient FROM waybill_templates WHERE id=?', [id]) : [[]];
+    return t ? t.orient : 'auto';
   }
   /** The PNG of a label; made now when it is not there yet. */
-  async function png(file) {
-    const to = path.join(DIR, pngOf(file));
+  async function png(file, orient) {
+    const to = path.join(DIR, pngOf(file, PNG[orient]));
     try { return await fs.promises.readFile(to); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const data = await tspl.writePng(await render(file, tspl.settings()));
+    const data = await tspl.writePng(await render(file, tspl.settings(), orient));
     const part = `${to}.${crypto.randomBytes(4).toString('hex')}.part`; // never a half-written picture under the real name
     await fs.promises.writeFile(part, data, { mode: 0o640 }); await fs.promises.rename(part, to);
-    for (const v of OLD) fs.promises.unlink(path.join(DIR, pngOf(file, v))).catch(() => {});
+    fs.promises.unlink(path.join(DIR, pngOf(file, ''))).catch(() => {});
     return data;
   }
   // after an import, one at a time, so that the import does not wait for it
   let making = Promise.resolve();
-  const makeLater = (files) => { for (const f of files) making = making.then(() => png(f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label picture', f, e.message); }); };
+  const makeLater = (files) => { for (const [f, orient] of files) making = making.then(() => png(f, orient)).catch((e) => { if (e.code !== 'ENOENT') console.error('label picture', f, e.message); }); };
 
-  /** Saves the pages of a PDF as single labels: items = [{ p, box, waybill }]. A label read again replaces the old one. */
+  /** Saves the pages of a PDF as single labels: items = [{ p, box, waybill, template (its id) }]. A label read again replaces the old one. */
   async function save(buffer, items, { uploadId, userId }) {
     if (!items.length) return 0;
     await fs.promises.mkdir(DIR, { recursive: true, mode: 0o750 });
+    const orients = new Map((await db.query('SELECT id, orient FROM waybill_templates'))[0].map((t) => [t.id, t.orient]));
     const pdf = await openPdf(buffer); const files = [];
     try {
       for (const it of items) {
@@ -50,11 +63,11 @@ module.exports = function labels(app, { db, auth, log }) {
         const file = `${safe(it.box)}_${safe(it.waybill)}_${crypto.randomBytes(4).toString('hex')}.pdf`;
         await fs.promises.writeFile(path.join(DIR, file), data, { mode: 0o640 });
         const [[old]] = await db.query('SELECT file FROM waybill_labels WHERE waybill_no=?', [it.waybill]);
-        await db.query(`INSERT INTO waybill_labels (box_no, waybill_no, file, upload_id, created_by) VALUES (?,?,?,?,?)
-          ON DUPLICATE KEY UPDATE box_no=VALUES(box_no), file=VALUES(file), upload_id=VALUES(upload_id), created_by=VALUES(created_by),
-            sheet_state='pending', sheet_note=NULL, created_at=NOW()`, [it.box, it.waybill, file, uploadId, userId]);
+        await db.query(`INSERT INTO waybill_labels (box_no, waybill_no, file, template_id, upload_id, created_by) VALUES (?,?,?,?,?,?)
+          ON DUPLICATE KEY UPDATE box_no=VALUES(box_no), file=VALUES(file), template_id=VALUES(template_id), upload_id=VALUES(upload_id), created_by=VALUES(created_by),
+            sheet_state='pending', sheet_note=NULL, created_at=NOW()`, [it.box, it.waybill, file, it.template || 0, uploadId, userId]);
         if (old) await unlink(old.file);
-        files.push(file);
+        files.push([file, orients.get(it.template) || 'auto']);
       }
     } finally { pdf.loadingTask.destroy().catch(() => {}); makeLater(files); }
     return items.length;
@@ -115,7 +128,8 @@ module.exports = function labels(app, { db, auth, log }) {
       const l = await load(req.params.id);
       if (!l) return res.status(404).send(req.t('ไม่พบไฟล์ใบปะหน้านี้'));
       const s = tspl.settings(req.query);
-      const data = tspl.isStored(s) ? await png(l.file) : await tspl.writePng(await render(l.file, s));
+      const orient = await orientOf(l);
+      const data = tspl.isStored(s) ? await png(l.file, orient) : await tspl.writePng(await render(l.file, s, orient));
       if (req.query.print) log(req, 'label_print', { box: l.box_no, wb: l.waybill_no }); // printed through the computer's own printer
       res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store', 'Content-Disposition': `inline; filename="${safe(l.box_no)}_${safe(l.waybill_no)}.png"` }).end(data);
     } catch (e) { next(e); }
@@ -128,7 +142,8 @@ module.exports = function labels(app, { db, auth, log }) {
       const l = await load(req.params.id);
       if (!l) return res.status(404).json({ error: req.t('ไม่พบไฟล์ใบปะหน้านี้') });
       const s = tspl.settings(req.query);
-      const job = tspl.bitmapJob(tspl.isStored(s) ? await tspl.readPng(await png(l.file)) : await render(l.file, s), s);
+      const orient = await orientOf(l);
+      const job = tspl.bitmapJob(tspl.isStored(s) ? await tspl.readPng(await png(l.file, orient)) : await render(l.file, s, orient), s);
       log(req, 'label_print', { box: l.box_no, wb: l.waybill_no });
       sendJob(res, job);
     } catch (e) { console.error('label print', e.message); res.status(500).json({ error: e.message }); }

@@ -175,6 +175,19 @@ async function readPage(page, templates) {
   return best && (best.waybill || best.box || best.boxes || templates.length === 1) ? best : { template: null, waybill: '', box: '', texts: {} };
 }
 
+/** The template that a label with this Waybill No. was read with, or null: for labels saved without it. Text and barcodes only, no OCR. */
+async function whichTemplate(page, templates, waybill) {
+  const words = await pageWords(page); const canvas = words.length ? null : await renderPage(page, OCR_SCALE); let first = null;
+  for (const t of templates) {
+    const z = t.zones.waybill;
+    const texts = canvas ? await readBarcodes(crop(canvas, z)) : [zoneText(words, z)];
+    if (!texts.some((x) => { const v = pick(x, z.re); return v && waybillNo(v).toUpperCase() === waybill.toUpperCase(); })) continue;
+    if (canvas || pick(zoneText(words, t.zones.box), t.zones.box.re)) return t;
+    first = first || t; // the Box No. is not where this template has it: another one may fit better
+  }
+  return first;
+}
+
 /** Checks zones from the settings page. Returns { zones } or { error (Thai source text) }. */
 function checkZones(input) {
   const zones = {};
@@ -191,4 +204,4 @@ function checkZones(input) {
   return { zones };
 }
 
-module.exports = { openPdf, readPage, renderPage, checkZones, pick, boxNo, upsOk, zoneText };
+module.exports = { openPdf, readPage, whichTemplate, renderPage, checkZones, pick, boxNo, upsOk, zoneText };
