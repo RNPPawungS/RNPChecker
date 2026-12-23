@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS waybill_templates (
   name VARCHAR(100) NOT NULL UNIQUE,
   enabled TINYINT(1) NOT NULL DEFAULT 1,
   zones TEXT NOT NULL,
+  orient ENUM('auto','portrait','landscape') NOT NULL DEFAULT 'auto' COMMENT 'แนวการพิมพ์',
   updated_by INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -158,6 +159,7 @@ CREATE TABLE IF NOT EXISTS waybill_labels (
   box_no VARCHAR(64) NOT NULL,
   waybill_no VARCHAR(64) NOT NULL UNIQUE,
   file VARCHAR(255) NOT NULL,
+  template_id INT NULL COMMENT 'waybill_templates.id, 0 = ไม่ตรงกับ template ใด, NULL = ยังไม่ได้ตรวจ',
   upload_id INT NULL,
   sheet_state ENUM('pending','match','mismatch','missing','noawb') NOT NULL DEFAULT 'pending' COMMENT 'ผลเทียบกับ CTN NO. / AWB ใน Google Sheet',
   sheet_note VARCHAR(255) NULL,

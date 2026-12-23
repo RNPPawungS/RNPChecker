@@ -13,6 +13,7 @@ const { saveImport } = require('./importcore');
 const { buildRow, toDate } = require('./parse');
 const { boxForms, boxKey } = require('./barcode');
 const lock = require('./lock');
+const tspl = require('./tspl');
 
 const KEEP_MS = 30 * 60 * 1000;
 const MAX_PAGES = 2000;
@@ -32,7 +33,7 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
   const json = express.json({ limit: '2mb' });
   const fileName = (req) => Buffer.from(req.file.originalname, 'latin1').toString('utf8');
 
-  const reads = new Map(); // token -> { user, filename, size, buffer, pages, at } : read, not imported yet
+  const reads = new Map(); // token -> { user, filename, size, buffer, pages, templates (page -> id), at } : read, not imported yet
   const samples = new Map(); // token -> { user, pdf, at }
   const dropSample = (k) => { const s = samples.get(k); samples.delete(k); if (s) s.pdf.loadingTask.destroy().catch(() => {}); };
   setInterval(() => {
@@ -61,12 +62,13 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
       try { pdf = await openPdf(req.file.buffer); } catch (e) { console.error('waybill pdf', e.message); throw new Error(t('อ่านไฟล์ PDF ไม่ได้ ไฟล์อาจเสียหรือมีรหัสผ่าน')); }
       if (pdf.numPages > MAX_PAGES) throw new Error(t('ไฟล์มีมากกว่า {n} หน้า กรุณาแบ่งไฟล์', { n: MAX_PAGES }));
       send({ pages: pdf.numPages });
-      const rows = [];
+      const rows = []; const used = {};
       for (let p = 1; p <= pdf.numPages; p++) {
         if (res.destroyed) return; // the user left the page
         const page = await pdf.getPage(p);
         const r = await readPage(page, templates);
         page.cleanup();
+        if (r.template) used[p] = r.template.id;
         if (r.template) templates = [r.template, ...templates.filter((x) => x !== r.template)]; // the next page is most likely the same kind
         const row = { p, template: r.template ? r.template.name : null, waybill: r.waybill, box: r.box, boxes: r.boxes, warn: r.warn ? t(r.warn) : undefined, ocr: r.ocr || undefined, crop: r.crop || undefined };
         rows.push(row); send({ row });
@@ -84,7 +86,7 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
       }
       const token = crypto.randomBytes(16).toString('hex');
       while (reads.size >= MAX_READS) reads.delete(reads.keys().next().value);
-      reads.set(token, { user: req.user.id, filename, size: req.file.size, buffer: req.file.buffer, pages: pdf.numPages, at: Date.now() });
+      reads.set(token, { user: req.user.id, filename, size: req.file.size, buffer: req.file.buffer, pages: pdf.numPages, templates: used, at: Date.now() });
       send({ done: true, token, old, inBox });
     } catch (e) {
       console.error('waybill read', e.message);
@@ -130,7 +132,7 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
     const keep = setInterval(() => res.write(' '), 10000);
     try {
       const seen = new Set();
-      const items = rows.filter((r) => !r.errors.length && !seen.has(r.waybill) && seen.add(r.waybill)).map((r) => ({ p: r.line, box: r.box, waybill: r.waybill }));
+      const items = rows.filter((r) => !r.errors.length && !seen.has(r.waybill) && seen.add(r.waybill)).map((r) => ({ p: r.line, box: r.box, waybill: r.waybill, template: f.templates[r.line] }));
       const r = await lock.withLock('web', req.user.email, async () => {
         await checkData(rows);
         return saveImport(db, { rows, userId: req.user.id, filename: f.filename.slice(0, 255), size: f.size, started });
@@ -156,7 +158,7 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
   });
 
   // ---------- templates (Maintenance) ----------
-  const NEW = { id: 0, name: '', enabled: 1, zones: { waybill: { x: 0.1, y: 0.1, w: 0.4, h: 0.05, re: '' }, box: { x: 0.1, y: 0.2, w: 0.4, h: 0.05, re: '' } } };
+  const NEW = { id: 0, name: '', enabled: 1, orient: 'auto', zones: { waybill: { x: 0.1, y: 0.1, w: 0.4, h: 0.05, re: '' }, box: { x: 0.1, y: 0.2, w: 0.4, h: 0.05, re: '' } } };
 
   app.get('/maintenance/waybill/:id(\\d+)', auth, admin, async (req, res, next) => {
     try {
@@ -174,11 +176,11 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
     const z = checkZones(b.zones);
     if (z.error) return res.status(400).json({ error: t(z.error) });
     try {
-      const args = [name, b.enabled ? 1 : 0, JSON.stringify(z.zones), req.user.id];
+      const args = [name, b.enabled ? 1 : 0, JSON.stringify(z.zones), tspl.ORIENTS.includes(b.orient) ? b.orient : 'auto', req.user.id];
       if (id) {
-        const [r] = await db.query('UPDATE waybill_templates SET name=?, enabled=?, zones=?, updated_by=? WHERE id=?', [...args, id]);
+        const [r] = await db.query('UPDATE waybill_templates SET name=?, enabled=?, zones=?, orient=?, updated_by=? WHERE id=?', [...args, id]);
         if (!r.affectedRows) return res.status(404).json({ error: t('ไม่พบ template นี้') });
-      } else await db.query('INSERT INTO waybill_templates (name, enabled, zones, updated_by) VALUES (?,?,?,?)', args);
+      } else await db.query('INSERT INTO waybill_templates (name, enabled, zones, orient, updated_by) VALUES (?,?,?,?,?)', args);
       log(req, 'waybill_template', { name, op: id ? 'edit' : 'add' });
       flash(req, 'ok', t('บันทึก template {name} แล้ว', { name }));
       req.session.save(() => res.json({ redirect: '/maintenance#waybill' }));
@@ -225,6 +227,16 @@ module.exports = function waybill(app, { db, auth, admin, flash, log, labels, sh
       if (!page) return res.status(404).end();
       const canvas = await renderPage(page, 2);
       res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' }).end(canvas.toBuffer('image/png'));
+    } catch (e) { next(e); }
+  });
+  // the sample as it would be printed, 100 x 150 mm
+  app.get('/maintenance/waybill/sample/:token([0-9a-f]{32})/:page(\\d+)/print.png', auth, admin, async (req, res, next) => {
+    try {
+      const n = Number(req.params.page);
+      if (!await samplePage(req, req.params.token, n)) return res.status(404).end();
+      const one = await samples.get(req.params.token).pdf.extractPages([{ document: null, includePages: [n - 1] }]);
+      const pic = await tspl.labelBitmap(one, tspl.settings(), String(req.query.orient));
+      res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' }).end(await tspl.writePng(pic));
     } catch (e) { next(e); }
   });
   app.post('/maintenance/waybill/test', auth, admin, json, async (req, res) => {

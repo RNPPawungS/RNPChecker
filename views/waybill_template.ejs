@@ -14,6 +14,8 @@
   <form class="card stack" id="f">
     <label><%= t('ชื่อ template') %><input name="name" maxlength="100" required value="<%= tpl.name %>"></label>
     <label class="wbck"><input type="checkbox" name="enabled" <%= tpl.enabled ? 'checked' : '' %>> <%= t('เปิดใช้งาน') %></label>
+    <label><%= t('แนวการพิมพ์') %><select name="orient" id="orient"><% [['auto', t('อัตโนมัติ (หมุนเมื่อพิมพ์ได้ใหญ่ขึ้น)')], ['portrait', t('แนวตั้ง (ตาม PDF ไม่หมุน)')], ['landscape', t('แนวนอน (หมุน 90°)')]].forEach(([k, label]) => { %><option value="<%= k %>" <%= tpl.orient === k ? 'selected' : '' %>><%= label %></option><% }) %></select></label>
+    <div id="pvbox" hidden><div class="muted sm"><%= t('ตัวอย่างใบที่พิมพ์ (100 × 150 มม.)') %></div><img id="pv" alt="<%= t('ตัวอย่างใบที่พิมพ์ (100 × 150 มม.)') %>" style="display:block;width:180px;aspect-ratio:2/3;border:1px solid var(--line);margin-top:4px"></div>
     <% [['waybill', 'Waybill No.'], ['box', 'Box No.'], ['piece', t('ชิ้นที่ (เช่น 2 OF 3)')]].forEach(([k, label]) => { %>
     <fieldset class="wbz z-<%= k %>">
       <legend><%= label %></legend>
@@ -96,8 +98,10 @@
   function later() { clearTimeout(timer); timer = setTimeout(test, 400); }
   function go(n) {
     no = n; $('pager').hidden = pages < 2; $('pno').textContent = L.page.replace('{page}', no).replace('{pages}', pages); $('prev').disabled = no <= 1; $('next').disabled = no >= pages;
-    $('img').src = '/maintenance/waybill/sample/' + token + '/' + no + '.png'; $('img').hidden = false; $('empty').hidden = true; page.classList.add('has'); test();
+    $('img').src = '/maintenance/waybill/sample/' + token + '/' + no + '.png'; $('img').hidden = false; $('empty').hidden = true; page.classList.add('has'); preview(); test();
   }
+  function preview() { if (!token) return; $('pv').src = '/maintenance/waybill/sample/' + token + '/' + no + '/print.png?orient=' + $('orient').value; $('pvbox').hidden = false; }
+  $('orient').onchange = preview;
   $('prev').onclick = function () { go(no - 1); }; $('next').onclick = function () { go(no + 1); }; $('test').onclick = test;
   $('file').onchange = function () {
     if (!this.files.length) return;
@@ -106,7 +110,7 @@
   };
   $('f').addEventListener('submit', function (e) {
     e.preventDefault();
-    call('/maintenance/waybill/' + tpl.id, { name: this.elements.name.value, enabled: this.elements.enabled.checked, zones: zones() })
+    call('/maintenance/waybill/' + tpl.id, { name: this.elements.name.value, enabled: this.elements.enabled.checked, orient: this.elements.orient.value, zones: zones() })
       .then(function (d) { location.href = d.redirect; }).catch(function (x) { err(x.message); });
   });
 })();
