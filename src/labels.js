@@ -17,9 +17,10 @@ const STATES = { pending: 'รอเทียบกับ Sheet', match: 'ตร
 const safe = (s) => String(s).replace(/[^0-9A-Za-z._-]/g, '_').slice(0, 64);
 
 module.exports = function labels(app, { db, auth, log }) {
-  // .v2: drawn with PDFium; the .png of before (wrong Chinese characters) is not used any more and goes when the new one is made
-  const pngOf = (file, v = '.v2') => path.basename(file).replace(/\.pdf$/, `${v}.png`);
-  const unlink = (file) => Promise.all([path.basename(file), pngOf(file), pngOf(file, '')].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
+  // the version goes up when labels are drawn in another way: the pictures of before are not used any more and go when the new one is made
+  const OLD = ['', '.v2']; // .v3: never turned
+  const pngOf = (file, v = '.v3') => path.basename(file).replace(/\.pdf$/, `${v}.png`);
+  const unlink = (file) => Promise.all([path.basename(file), pngOf(file), ...OLD.map((v) => pngOf(file, v))].map((f) => fs.promises.unlink(path.join(DIR, f)).catch((e) => { if (e.code !== 'ENOENT') console.error('label file', e.message); })));
 
   async function render(file, s) {
     return tspl.labelBitmap(await fs.promises.readFile(path.join(DIR, path.basename(file))), s);
@@ -31,7 +32,7 @@ module.exports = function labels(app, { db, auth, log }) {
     const data = await tspl.writePng(await render(file, tspl.settings()));
     const part = `${to}.${crypto.randomBytes(4).toString('hex')}.part`; // never a half-written picture under the real name
     await fs.promises.writeFile(part, data, { mode: 0o640 }); await fs.promises.rename(part, to);
-    fs.promises.unlink(path.join(DIR, pngOf(file, ''))).catch(() => {});
+    for (const v of OLD) fs.promises.unlink(path.join(DIR, pngOf(file, v))).catch(() => {});
     return data;
   }
   // after an import, one at a time, so that the import does not wait for it
