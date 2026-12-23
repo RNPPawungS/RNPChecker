@@ -95,21 +95,29 @@ final class PrintBar implements Printer.Listener {
         again.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { printer.print(printer.retry()); a.refocus(); }
         });
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(a.dp(92), a.dp(36));
+        LinearLayout.LayoutParams ap = fit(again, 92);
         ap.rightMargin = a.dp(4);
         r.addView(again, ap);
         Button set = a.chip("เครื่องพิมพ์", false);
         set.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(); } });
-        r.addView(set, new LinearLayout.LayoutParams(a.dp(88), a.dp(36)));
+        r.addView(set, fit(set, 88));
         draw();
         return r;
+    }
+
+    /** At least min dp wide, and wider when the text size of the phone needs it, so the text stays on one line. */
+    private LinearLayout.LayoutParams fit(Button b, int min) {
+        b.setSingleLine(true);
+        b.setMinWidth(a.dp(min));
+        b.setMinimumWidth(a.dp(min));
+        return new LinearLayout.LayoutParams(-2, a.dp(36));
     }
 
     private void draw() {
         if (status != null) {
             int st = printer.state();
             String name = printer.chosen() ? printer.name(printer.kind()) : "";
-            String s = st != Printer.NONE ? printer.message() : name.isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : (printer.connected() ? "เชื่อมต่อแล้ว: " : "พร้อมพิมพ์: ") + name;
+            String s = st != Printer.NONE ? printer.message() : name.isEmpty() ? "ยังไม่ได้เลือกเครื่องพิมพ์" : (printer.connected() ? "เชื่อมต่อแล้ว: " : "พร้อมพิมพ์: ") + name + (printer.mac().isEmpty() ? "" : "\n" + printer.mac().replace("MAC address:", "MAC"));
             status.setText(s);
             status.setTextColor(st == Printer.FAILED ? MainActivity.BAD : st == Printer.DONE ? MainActivity.OK : st == Printer.WAIT ? BLUE : MainActivity.INK);
             dot.setTextColor(printer.connected() ? MainActivity.OK : name.isEmpty() ? 0xFF9CA3AF : MainActivity.NF);
